@@ -169,6 +169,17 @@ class ExecuteQueryParams(BaseModel):
     )
     
     offset: QueryOffset = 0
+    snapshot: StrictBool = False
+    snapshot_id: Optional[str] = Field(default=None, min_length=36, max_length=36)
+    release_snapshot: StrictBool = False
+
+    @model_validator(mode="after")
+    def validate_snapshot(self):
+        if self.snapshot_id is not None and not self.snapshot:
+            raise ValueError("snapshot_id requires snapshot=true")
+        if self.snapshot_id is None and (self.release_snapshot or (self.snapshot and self.offset)):
+            raise ValueError("A continuation or release requires snapshot_id")
+        return self
 
     include_schema: StrictBool = Field(
         default=False,
@@ -1226,6 +1237,9 @@ EXECUTE_QUERY_SCHEMA = {
                 "minimum": 0,
                 "maximum": 1000000
             },
+            "snapshot": {"type": "boolean", "default": False},
+            "snapshot_id": {"type": "string", "minLength": 36, "maxLength": 36},
+            "release_snapshot": {"type": "boolean", "default": False},
             "include_schema": {
                 "type": "boolean",
                 "description": "Включить схему типов колонок в ответ",
@@ -1944,7 +1958,10 @@ def validate_execute_query_params(
     params: Optional[Dict[str, Any]] = None,
     limit: int = 1000,
     include_schema: bool = False,
-    offset: int = 0
+    offset: int = 0,
+    snapshot: bool = False,
+    snapshot_id: Optional[str] = None,
+    release_snapshot: bool = False,
 ) -> ExecuteQueryParams:
     """
     Validate execute_query parameters using Pydantic model.
@@ -1955,6 +1972,9 @@ def validate_execute_query_params(
         limit: Maximum number of rows
         include_schema: Include column type schema in response
         offset: Rows to skip in a stable ordered result
+        snapshot: Freeze one execution for paged access
+        snapshot_id: Identifier received with the first page
+        release_snapshot: Discard the saved result
         
     Returns:
         Validated ExecuteQueryParams instance
@@ -1962,7 +1982,10 @@ def validate_execute_query_params(
     Raises:
         ValueError: If validation fails
     """
-    return ExecuteQueryParams(query=query, params=params, limit=limit, include_schema=include_schema, offset=offset)
+    return ExecuteQueryParams(
+        query=query, params=params, limit=limit, include_schema=include_schema, offset=offset,
+        snapshot=snapshot, snapshot_id=snapshot_id, release_snapshot=release_snapshot,
+    )
 
 
 def validate_execute_code_params(code: str, execution_context: str = "server") -> ExecuteCodeParams:

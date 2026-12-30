@@ -23,6 +23,7 @@ DEFAULT_ANONYMIZATION_TOOLS = (
 TOP_LEVEL_SKIP_KEYS = frozenset({
     "base",
     "connection_id",
+    "snapshot_id", "snapshot_released",
     "success", "truncated", "has_more", "count", "limit",
     "returned", "offset", "next_offset", "last_date",
     "next_same_second_offset",

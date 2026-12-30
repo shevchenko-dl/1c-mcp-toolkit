@@ -241,6 +241,8 @@ class CommandResult(BaseModel):
     success: bool
     base: Optional[str] = None
     connection_id: Optional[str] = None
+    snapshot_id: Optional[str] = None
+    snapshot_released: Optional[bool] = None
     data: Optional[Any] = None
     schema: Optional[Any] = None
     error: Optional[str] = None
@@ -441,6 +443,8 @@ async def receive_result(request: Request) -> JSONResponse:
     # Pass through whitelisted optional metadata fields (do not forward arbitrary extras)
     optional_meta_fields = (
         "connection_id",
+        "snapshot_id",
+        "snapshot_released",
         "truncated",
         "limit",
         "returned",

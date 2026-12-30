@@ -32,6 +32,15 @@ class QueryPageProxyTest(unittest.TestCase):
             with self.subTest(offset=value), self.assertRaises(ValueError):
                 ExecuteQueryParams(query=query, offset=value)
 
+    def test_snapshot_validation(self):
+        from onec_mcp_toolkit_proxy.tools import ExecuteQueryParams
+
+        for change in (dict(snapshot=True, offset=1), dict(snapshot_id="a" * 36),
+                       dict(snapshot=True, release_snapshot=True), dict(snapshot="true"),
+                       dict(snapshot=True, snapshot_id="oops")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                ExecuteQueryParams(query="ВЫБРАТЬ 1", **change)
+
     def test_page_confirmation(self):
         from onec_mcp_toolkit_proxy.mcp_handler import _matches_query_page
 
@@ -146,6 +155,30 @@ class ExecuteQueryTest(unittest.TestCase):
         for value in (-1, 1_000_001, 0.5, True, "1", None, [], {}):
             with self.subTest(offset=value):
                 self.execute({"query": "ВЫБРАТЬ 1 КАК Номер", "offset": value}, expected_status=422)
+
+    def test_snapshot(self):
+        args = dict(query=query_for_rows(2992), snapshot=True, limit=1000, include_schema=True)
+        first = self.execute(args)
+        self.assertIs(first["success"], True, first.get("error"))
+        self.assertEqual(first["count"], 2992)
+        args["snapshot_id"] = first["snapshot_id"]
+        rows = []
+        try:
+            for offset in (0, 1000, 2000):
+                page = self.execute(dict(args, offset=offset))
+                self.assertEqual(page["snapshot_id"], first["snapshot_id"])
+                self.assertEqual(page["connection_id"], first["connection_id"])
+                self.assertEqual(page["offset"], len(rows))
+                self.assertEqual(page["schema"], first["schema"])
+                self.assertIs(page["has_more"], offset != 2000)
+                rows.extend(page["data"])
+            self.assertEqual(rows, [{"Номер": i} for i in range(2992)])
+            self.assertEqual(self.execute(args)["data"], first["data"])
+            changed = self.execute(dict(args, query=query_for_rows(3)))
+            self.assertIs(changed["success"], False)
+        finally:
+            self.assertIs(self.execute(dict(args, release_snapshot=True))["snapshot_released"], True)
+        self.assertIs(self.execute(args)["success"], False)
 
     def test_query_error(self):
         result = self.execute({"query": "ВЫБРАТЬ (", "offset": 1})
