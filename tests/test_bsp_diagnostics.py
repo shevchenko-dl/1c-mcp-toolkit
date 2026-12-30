@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import tempfile
 import unittest
 
-from scripts.prepare_bsp_diagnostics import ENABLED, MARKER, MODULES, SOURCE, prepare
+from scripts.prepare_bsp_diagnostics import ENABLED, MARKER, MODULES, SOURCE, SYNTHETIC, prepare
 
 
 PROTOCOL = "2025-06-18"
@@ -68,6 +68,41 @@ class BspDiagnosticsTest(unittest.TestCase):
             prepare(SOURCE, self.dest)
         with self.assertRaises(ValueError):
             prepare(SOURCE, SOURCE / "nested")
+
+    def test_normal_build_has_no_unmasked_binding(self):
+        prepare(SOURCE, self.dest)
+        self.assertEqual((self.dest / MODULES[1]).read_bytes().count(SYNTHETIC), 1)
+
+    def test_invalid_synthetic_database_never_published(self):
+        for db in (self.dest.parent / "missing", self.dest.parent):
+            with self.subTest(path=db), self.assertRaises((ValueError, FileNotFoundError)):
+                prepare(SOURCE, self.dest, synthetic_ib=db)
+            self.assertFalse(self.dest.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows file IB binding")
+    def test_synthetic_build_is_bound_to_one_database(self):
+        db = self.dest.parent / "synthetic lab"
+        db.mkdir()
+        (db / "1Cv8.1CD").touch()
+        prepare(SOURCE, self.dest, synthetic_ib=db)
+        form = (self.dest / MODULES[1]).read_bytes()
+        binding = f'Возврат "{db.resolve()}"; // BSP_SYNTHETIC_IB'.encode()
+        self.assertEqual(form.count(binding), 1)
+        self.assertEqual(form.replace(binding, SYNTHETIC).replace(ENABLED, MARKER),
+                         (SOURCE / MODULES[1]).read_bytes())
+
+    def test_synthetic_marker_is_required_even_for_normal_builds(self):
+        fixture = self.dest.parent / "fixture"
+        for relative in MODULES:
+            path = fixture / relative
+            path.parent.mkdir(parents=True)
+            path.write_bytes(MARKER)
+        (fixture / "MCPToolkit.xml").touch()
+        for bad in (b"", SYNTHETIC * 2):
+            (fixture / MODULES[1]).write_bytes(MARKER + bad)
+            with self.assertRaises(ValueError):
+                prepare(fixture, self.dest)
+            self.assertFalse(self.dest.exists())
 
     def test_incomplete_or_ambiguous_pair_never_published(self):
         fixture = self.dest.parent / "fixture"
@@ -138,6 +173,53 @@ class BspHttpTest(unittest.TestCase):
                     status, headers, _ = self.request(path, args, token)
                     self.assertEqual(status, 401)
                     self.assertEqual(headers.get("WWW-Authenticate"), "Bearer")
+
+    @unittest.skipUnless(os.getenv("MCP_TEST_BSP_TOKEN"), "requires a session token")
+    def test_performance_profile(self):
+        token = os.environ["MCP_TEST_BSP_TOKEN"]
+
+        def post(path, args):
+            status, _, text = self.request("/api/" + path, args, token)
+            return status, json.loads(text)
+
+        status, response = post("get_capabilities", {})
+        self.assertEqual(status, 200)
+        caps = response["data"]["capabilities"]
+        policy = caps["performance"]
+        self.assertIn(policy["snapshots"], ("required", "optional", "disabled"))
+        self.assertIs(caps["execute_query"]["snapshot"], policy["snapshots"] != "disabled")
+        self.assertIs(type(policy["masking"]), bool)
+        modes = {"standard": ("optional", True), "protected": ("required", True),
+                 "fast": ("disabled", False)}
+        name = policy["profile"]
+        if name.startswith("custom-"):
+            _, snapshots, masking = name.split("-")
+            self.assertIn(masking, ("masked", "raw"))
+            modes[name] = (snapshots, masking == "masked")
+        self.assertEqual((policy["snapshots"], policy["masking"]), modes[name])
+
+        for snapshot in (False, True):
+            args = {"query": 'ВЫБРАТЬ "profile@example.org" КАК Email', "snapshot": snapshot}
+            status, result = post("execute_query", args)
+            if policy["snapshots"] == ("disabled" if snapshot else "required"):
+                self.assertEqual(status, 422)
+                self.assertNotIn("data", result)
+                continue
+            try:
+                self.assertEqual(status, 200)
+                self.assertIs(result["success"], True)
+                self.assertNotIn("_original_data_json", result)
+                self.assertEqual("@example.org" not in result["data"][0]["Email"], policy["masking"])
+                self.assertEqual("snapshot_id" in result, snapshot)
+            finally:
+                if "snapshot_id" in result:
+                    release = dict(args, snapshot_id=result["snapshot_id"], release_snapshot=True)
+                    self.assertTrue(post("execute_query", release)[1]["snapshot_released"])
+            for key, value in (("masking", not policy["masking"]), ("profile", "fast"),
+                               ("performance_profile", "fast")):
+                status, error = post("execute_query", {**args, key: value})
+                self.assertEqual(status, 422)
+                self.assertNotIn("data", error)
 
     @unittest.skipUnless(os.getenv("MCP_TEST_BSP_TOKEN"), "requires a session token")
     def test_authenticated_profile(self):
