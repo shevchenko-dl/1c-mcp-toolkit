@@ -36,7 +36,7 @@ from mcp.server.streamable_http import (
 )
 from . import __version__
 from .command_queue import command_queue, channel_command_queue
-from .config import settings
+from .config import DIAGNOSTIC_TOOLS, settings
 from .mcp_handler import get_mcp_server
 from .channel_registry import channel_registry, ChannelRegistry, DEFAULT_CHANNEL, CHANNEL_ID_PATTERN
 from .channel_middleware import ChannelMiddleware
@@ -630,6 +630,12 @@ routes = [
     Route("/api/restart_1c_session", restart_1c_session_handler, methods=["POST"]),
     Route("/api/close_1c_session", close_1c_session_handler, methods=["POST"]),
 ]
+
+if settings.diagnostics_only:
+    routes = [
+        route for route in routes
+        if not route.path.startswith("/api/") or route.path[5:] in DIAGNOSTIC_TOOLS
+    ]
 
 app = Starlette(
     debug=False,
