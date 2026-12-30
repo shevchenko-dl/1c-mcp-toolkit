@@ -86,6 +86,50 @@ class EventLogTest(unittest.TestCase):
         self.assertIs(data[0]["ДаНет"], True)
         self.assertIs(data[1]["ДаНет"], False)
 
+    def test_query_masking_segments(self):
+        uid = "01234567-89ab-cdef-0123-456789abcdef"
+        key = uid.replace("-", "")
+        email = "a@example.org"
+        texts = ["", "[STR-00001]", uid, key, "e1cib/data/Catalog.Test?ref=" + key,
+                 email + " [TAG-00042] b@example.org", email, 'Я"\\' + email, key[:-1]]
+        pieces = [email + " ", " b@example.org", email, texts[7], texts[8]]
+        matches = [[dict(start=start, length=len(value), match=value, category="EMAIL")]
+                   for start, value in [(0, email), (1, "b@example.org"), (0, email), (3, email)]] + [[]]
+
+        def run(direct, reply):
+            rows = [{"Text": {"Представление": x} if i == 7 else x} for i, x in enumerate(texts)]
+            mapping = [{"СтрокаИндекс": i, "ИмяКолонки": "Text",
+                        "ТипЗначения": "Представление" if i == 7 else "Строка"}
+                       for i in range(len(rows))]
+            raw = {"Результат": {"success": True, "data": rows}, "МаппингИндексов": mapping}
+            if direct:
+                raw["ТекстыЗапросаRegex"] = texts
+            else:
+                raw["ТекстыJSON"] = json.dumps(texts, ensure_ascii=False)
+            ctx = self.epf.ПрочитатьJSON2(json.dumps(raw, ensure_ascii=False))
+            self.epf.ПодготовитьЗащищенныйПакетRegex(ctx)
+            self.assertEqual(json.loads(ctx.ТекстыКомпонентыJSON), pieces)
+            runtime = self.epf.СоздатьКонтекстРантайма(str(uuid.uuid4()), str(uuid.uuid4()), 1, "test")
+            self.epf.ПрименитьРезультатRegex(runtime, json.dumps(reply), ctx)
+            return json.loads(self.epf.ЗаписатьJSON2(ctx.Результат))
+
+        result = run(True, matches)
+        self.assertEqual(result, run(False, matches))
+        self.assertTrue(result["success"])
+        values = [row["Text"] for row in result["data"]]
+        self.assertEqual(values[:5], texts[:5])
+        self.assertEqual(values[8], texts[8])
+        self.assertRegex(values[6], r"^\[EMAIL-\d+\]$")
+        self.assertTrue(values[5].startswith(values[6] + " [TAG-00042] "))
+        self.assertEqual(values[7]["Представление"], 'Я"\\' + values[6])
+        self.assertNotIn("@", str(values))
+        for bad in [matches[:-1]] + [[[dict(matches[0][0], **change)]] + matches[1:]
+                                     for change in (dict(start=0.5), dict(start=-1), dict(length=99),
+                                                    dict(match="wrong"), dict(category=1))]:
+            rejected = run(True, bad)
+            self.assertFalse(rejected["success"])
+            self.assertNotIn("data", rejected)
+
     def test_diagnostics_preset(self):
         profile = json.loads(self.epf.ЗаписатьJSON2(self.epf.НастройкиДиагностикиMCP()))
         self.assertEqual(profile["transport"], "embedded")
