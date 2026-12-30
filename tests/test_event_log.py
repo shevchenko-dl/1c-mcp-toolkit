@@ -34,6 +34,19 @@ class EventLogTest(unittest.TestCase):
         result = self.epf.ВыполнитьКомандуНаСервере(command)
         return json.loads(self.epf.ЗаписатьJSON2(result))
 
+    def test_connection_marker(self):
+        source = {"Включен": False, "База": None}
+        markers = [str(uuid.uuid4()), str(uuid.uuid4())]
+        for marker in (markers[0], markers[0], markers[1]):
+            source["ИдПодключения"] = marker
+            context = self.epf.ПрочитатьJSON2(json.dumps({"ИсточникОтвета": source}, ensure_ascii=False))
+            result = self.epf.ПрочитатьJSON2('{"success":true,"connection_id":"stale","base":"old"}')
+            tagged = self.epf.РезультатСИсточникомБазы(result, context)
+            body = json.loads(self.epf.ЗаписатьJSON2(tagged))
+            self.assertEqual(body, {"success": True, "connection_id": marker})
+            wire = json.loads(self.epf.ЗаписатьJSON2(self.epf.СформироватьСодержимоеToolsCall(tagged)))
+            self.assertEqual(json.loads(wire["content"][0]["text"])["connection_id"], marker)
+
     def test_same_second(self):
         prefix = "ToolkitTest." + uuid.uuid4().hex[:8] + "."
         events = [prefix + suffix for suffix in "ABC"]
