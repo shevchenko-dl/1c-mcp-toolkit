@@ -521,7 +521,8 @@ async def execute_query_handler(request: Request) -> JSONResponse:
     {
         "query": "ВЫБРАТЬ * ИЗ Справочник.Номенклатура",
         "params": {"КодТовара": "001"},  // optional
-        "limit": 100  // optional, default 100
+        "limit": 100,  // optional, default 100
+        "offset": 0  // optional, skip rows in a stable ordered result
     }
     """
     # Step 1: Check Content-Type

@@ -1,6 +1,7 @@
-"""Integration test against a local test IB. Set MCP_TEST_PORT and use JSON responses.
+"""Proxy tests and optional integration tests against a local test IB.
 
-Run: python -m unittest discover -s tests
+Run: python -m unittest discover -s tests (with proxy dependencies installed)
+For integration tests set MCP_TEST_PORT and use JSON responses.
 Optional: MCP_TEST_TOKEN for an embedded server. No application data is accessed.
 """
 
@@ -19,8 +20,34 @@ def query_for_rows(size):
             f"ГДЕ {number} < {size} УПОРЯДОЧИТЬ ПО Номер")
 
 
+class QueryPageProxyTest(unittest.TestCase):
+    def test_offset_validation(self):
+        from onec_mcp_toolkit_proxy.tools import ExecuteQueryParams
+
+        query = "ВЫБРАТЬ 1 КАК Номер"
+        self.assertEqual(ExecuteQueryParams(query=query).offset, 0)
+        for value in (0, 1.0, 1_000_000):
+            self.assertEqual(ExecuteQueryParams(query=query, offset=value).offset, value)
+        for value in (-1, 1_000_001, 0.5, True, "1", None, [], {}):
+            with self.subTest(offset=value), self.assertRaises(ValueError):
+                ExecuteQueryParams(query=query, offset=value)
+
+    def test_page_confirmation(self):
+        from onec_mcp_toolkit_proxy.mcp_handler import _matches_query_page
+
+        legacy = dict(success=True, data=[{"Номер": 0}], limit=1, returned=1,
+                      truncated=True, has_more=True)
+        self.assertFalse(_matches_query_page(legacy, 1, 1))
+        page = dict(legacy, offset=1, next_offset=2)
+        self.assertTrue(_matches_query_page(page, 1, 1))
+        for change in (dict(offset=0), dict(next_offset=1), dict(returned=0),
+                       dict(truncated=False), dict(limit=2), dict(data=[], returned=0, next_offset=1)):
+            with self.subTest(change=change):
+                self.assertFalse(_matches_query_page({**page, **change}, 1, 1))
+
+
 class ExecuteQueryTest(unittest.TestCase):
-    def execute(self, args):
+    def execute(self, args, expected_status=200):
         port = os.environ.get("MCP_TEST_PORT")
         if not port:
             self.skipTest("Set MCP_TEST_PORT to run against a local test IB")
@@ -31,7 +58,14 @@ class ExecuteQueryTest(unittest.TestCase):
         try:
             conn.request("POST", "/api/execute_query", json.dumps(args).encode(), headers)
             response = conn.getresponse()
-            self.assertEqual(response.status, 200)
+            # Server-host mode reports validation errors in a 200 response.
+            if expected_status == 422 and response.status == 200:
+                body = json.load(response)
+                self.assertIs(body["success"], False)
+                self.assertTrue(body["error"])
+                self.assertNotIn("data", body)
+                return body
+            self.assertEqual(response.status, expected_status)
             return json.load(response)
         finally:
             conn.close()
@@ -49,6 +83,8 @@ class ExecuteQueryTest(unittest.TestCase):
                         self.assertIs(result["success"], True, result.get("error"))
                         self.assertEqual(result["limit"], effective)
                         self.assertEqual(result["returned"], min(size, effective))
+                        self.assertEqual(result["offset"], 0)
+                        self.assertEqual(result["next_offset"], result["returned"])
                         self.assertIs(result["truncated"], size > effective)
                         self.assertIs(result["has_more"], size > effective)
                         self.assertEqual(result["data"], [
@@ -58,9 +94,62 @@ class ExecuteQueryTest(unittest.TestCase):
                         if schema:
                             self.assertEqual(result["schema"]["columns"][0]["name"], "Номер")
 
+    def test_pages(self):
+        for size, limits in [(2992, [1000, 1000, 1000]), (6, [1, 3, 2])]:
+            # The first sort key is deliberately non-unique.
+            query = query_for_rows(size).replace("ПО Номер", "ПО Т3.Цифра, Номер")
+            rows = []
+            offset = 0
+            for limit in limits:
+                args = {"query": query, "offset": offset, "limit": limit}
+                page = self.execute(args)
+                self.assertIs(page["success"], True, page.get("error"))
+                self.assertEqual(page["offset"], len(rows))
+                self.assertEqual(page["limit"], limit)
+                self.assertEqual(page["returned"], len(page["data"]))
+                self.assertEqual(page["returned"], min(size - offset, limit))
+                rows.extend(page["data"])
+                self.assertEqual(page["next_offset"], len(rows))
+                self.assertIs(page["has_more"], len(rows) < size)
+                self.assertIs(page["truncated"], page["has_more"])
+                if page["has_more"]:
+                    offset = page["next_offset"]
+            self.assertEqual(rows, [{"Номер": i} for i in range(size)])
+
+    def test_repeat_and_duplicates(self):
+        query = ("ВЫБРАТЬ 5 КАК Номер ОБЪЕДИНИТЬ ВСЕ ВЫБРАТЬ 5 "
+                 "ОБЪЕДИНИТЬ ВСЕ ВЫБРАТЬ 6 УПОРЯДОЧИТЬ ПО Номер")
+        args = {"query": query, "offset": 1, "limit": 1, "include_schema": True}
+        page = self.execute(args)
+        self.assertEqual(page["data"], [{"Номер": 5}])
+        self.assertEqual(page["schema"]["columns"][0]["name"], "Номер")
+        self.assertIs(page["has_more"], True)
+        self.assertEqual(page["next_offset"], 2)
+        again = self.execute(args)
+        for key in ("data", "schema", "offset", "next_offset", "has_more"):
+            self.assertEqual(again[key], page[key])
+
+    def test_empty_page(self):
+        query = query_for_rows(3).replace("ВЫБРАТЬ ", "ВЫБРАТЬ ПЕРВЫЕ 1 ", 1)
+        for offset in (1, 2, 1_000_000):
+            page = self.execute({"query": query, "offset": offset, "include_schema": True})
+            self.assertIs(page["success"], True, page.get("error"))
+            self.assertEqual(page["offset"], offset)
+            self.assertEqual(page["next_offset"], offset)
+            self.assertEqual(page["returned"], 0)
+            self.assertEqual(page["data"], [])
+            self.assertIn("schema", page)
+            self.assertIs(page["has_more"], False)
+            self.assertIs(page["truncated"], False)
+
+    def test_invalid_offset(self):
+        for value in (-1, 1_000_001, 0.5, True, "1", None, [], {}):
+            with self.subTest(offset=value):
+                self.execute({"query": "ВЫБРАТЬ 1 КАК Номер", "offset": value}, expected_status=422)
+
     def test_query_error(self):
-        result = self.execute({"query": "ВЫБРАТЬ ("})
+        result = self.execute({"query": "ВЫБРАТЬ (", "offset": 1})
         self.assertIs(result["success"], False)
         self.assertTrue(result["error"])
-        for field in ("limit", "returned", "truncated", "has_more"):
+        for field in ("limit", "returned", "truncated", "has_more", "offset", "next_offset"):
             self.assertNotIn(field, result)

@@ -9,8 +9,8 @@ Validates: Requirements 2.1, 2.5, 2.6, 3.1, 4.1
 
 import re
 import json
-from typing import Any, Dict, List, Literal, Optional, Union
-from pydantic import BaseModel, Field, RootModel, StrictBool, field_validator, model_validator
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
+from pydantic import BaseModel, BeforeValidator, Field, RootModel, StrictBool, field_validator, model_validator
 
 
 def validate_types_int_input(v: Any) -> Optional[int]:
@@ -132,6 +132,12 @@ def validate_object_description_data(v: Dict[str, Any]) -> None:
         raise ValueError("ТипОбъекта must be a non-empty string")
 
 
+QueryOffset = Annotated[
+    int, Field(ge=0, le=1_000_000, description="Rows to skip in a stable ordered result"),
+    BeforeValidator(validate_types_int_input),
+]
+
+
 class ExecuteQueryParams(BaseModel):
     """
     Parameters for the execute_query MCP tool.
@@ -162,6 +168,8 @@ class ExecuteQueryParams(BaseModel):
         le=1000
     )
     
+    offset: QueryOffset = 0
+
     include_schema: StrictBool = Field(
         default=False,
         description="Включить схему типов колонок в ответ / Include column type schema in response"
@@ -1192,7 +1200,8 @@ EXECUTE_QUERY_SCHEMA = {
     "name": "execute_query",
     "description": (
         "Выполняет запрос на языке запросов 1С. При успехе limit и returned показывают лимит и число "
-        "возвращённых строк. Если truncated и has_more равны true, уточните отбор для получения остальных строк."
+        "возвращённых строк. Сверьте offset. Если truncated и has_more равны true, продолжите с next_offset. "
+        "Запрос выполняется заново. Нужны однозначный порядок и неизменные данные."
     ),
     "inputSchema": {
         "type": "object",
@@ -1209,6 +1218,13 @@ EXECUTE_QUERY_SCHEMA = {
                 "type": "integer",
                 "description": "Максимальное количество строк",
                 "default": 100
+            },
+            "offset": {
+                "type": "integer",
+                "description": "Сколько строк пропустить в упорядоченном результате",
+                "default": 0,
+                "minimum": 0,
+                "maximum": 1000000
             },
             "include_schema": {
                 "type": "boolean",
@@ -1922,7 +1938,8 @@ def validate_execute_query_params(
     query: str,
     params: Optional[Dict[str, Any]] = None,
     limit: int = 1000,
-    include_schema: bool = False
+    include_schema: bool = False,
+    offset: int = 0
 ) -> ExecuteQueryParams:
     """
     Validate execute_query parameters using Pydantic model.
@@ -1932,6 +1949,7 @@ def validate_execute_query_params(
         params: Optional query parameters
         limit: Maximum number of rows
         include_schema: Include column type schema in response
+        offset: Rows to skip in a stable ordered result
         
     Returns:
         Validated ExecuteQueryParams instance
@@ -1939,7 +1957,7 @@ def validate_execute_query_params(
     Raises:
         ValueError: If validation fails
     """
-    return ExecuteQueryParams(query=query, params=params, limit=limit, include_schema=include_schema)
+    return ExecuteQueryParams(query=query, params=params, limit=limit, include_schema=include_schema, offset=offset)
 
 
 def validate_execute_code_params(code: str, execution_context: str = "server") -> ExecuteCodeParams:

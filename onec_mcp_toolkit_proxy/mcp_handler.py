@@ -31,6 +31,7 @@ from .anonymizer import AnonymizerRegistry
 from .response_formatter import format_tool_result, is_toon_available
 from .tools import (
     ExecuteQueryParams,
+    QueryOffset,
     validate_execute_query_params,
     validate_execute_code_params,
     validate_get_metadata_params,
@@ -344,6 +345,22 @@ async def _execute_1c_command(tool: str, params: Dict[str, Any], channel: str = 
         return {'success': False, 'error': 'Proxy could not safely process the command; no source data returned'}
 
 
+def _matches_query_page(result: Dict[str, Any], offset: int, limit: int) -> bool:
+    """Reject silent first-page fallbacks before anonymization or TOON conversion."""
+    data = result.get("data")
+    more = result.get("has_more")
+    return (
+        isinstance(data, list)
+        and result.get("offset") == offset
+        and result.get("limit") == limit
+        and result.get("returned") == len(data) <= limit
+        and result.get("next_offset") == offset + len(data)
+        and isinstance(more, bool)
+        and result.get("truncated") is more
+        and (not more or (len(data) == limit and offset + len(data) <= 1_000_000))
+    )
+
+
 async def _execute_bound_1c_command(tool: str, params: Dict[str, Any], channel: str = "default", timeout: Optional[float] = None) -> Dict[str, Any]:
     """
     Execute a command on the 1C client and wait for the result.
@@ -431,6 +448,18 @@ async def _execute_bound_1c_command(tool: str, params: Dict[str, Any], channel: 
         if isinstance(result, dict) and "base" in result:
             source_metadata = {"base": result["base"]}
 
+        if (
+            tool == "execute_query" and params.get("offset")
+            and isinstance(result, dict) and result.get("success")
+            and not _matches_query_page(result, params["offset"], params["limit"])
+        ):
+            return {
+                "success": False,
+                "error": "1С не подтвердила страницу execute_query. Проверьте версию обработки. / "
+                         "Invalid or missing offset metadata. Check the 1C processing version.",
+                **source_metadata,
+            }
+
         # Anonymize response before formatting
         if _do_anon:
             result = anon.anonymize_response(result, tool_name=tool)
@@ -509,7 +538,8 @@ async def execute_query(
     query: str,
     params: Optional[Dict[str, Any]] = None,
     limit: Optional[int] = None,
-    include_schema: Optional[bool] = None
+    include_schema: Optional[bool] = None,
+    offset: QueryOffset = 0
 ) -> Dict[str, Any]:
     """
     Execute a query in 1C query language and return the results.
@@ -527,6 +557,8 @@ async def execute_query(
                  Object references are automatically converted to actual 1C references before query execution.
         limit: Maximum number of rows to return (default: 100, max: 1000)
         include_schema: Include column type schema in response (default: False)
+        offset: Rows to skip (default: 0, max: 1000000). Each page re-runs the query.
+                Use a unique, stable sort order and unchanged data to avoid gaps or duplicates.
         
     Returns:
         Dictionary with:
@@ -534,7 +566,8 @@ async def execute_query(
         - data: Array of result objects in JSON or TOON format (if successful)
         - schema: Column type information (if include_schema=True and successful)
         - limit, returned: Effective row limit and number of rows returned on success
-        - truncated, has_more: Both true only if the limit omitted rows. Narrow the query to retrieve them.
+        - offset, next_offset: Requested position and offset + returned. Verify offset before appending.
+        - truncated, has_more: Both true only if more rows follow. Only then resume at next_offset.
         - error: Error message (if failed)
         
     Examples:
@@ -570,6 +603,7 @@ async def execute_query(
             "query": query,
             "params": params,
             "limit": limit,
+            "offset": offset,
             "include_schema": include_schema
         }
         # Remove None values to let Pydantic apply defaults
@@ -608,6 +642,7 @@ async def execute_query(
         "query": validated.query,
         "params": validated.params or {},
         "limit": validated.limit,
+        "offset": validated.offset,
         "include_schema": validated.include_schema
     }, channel=channel)
     
