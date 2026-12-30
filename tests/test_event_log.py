@@ -9,6 +9,7 @@ import time
 import unittest
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 
@@ -65,6 +66,25 @@ class EventLogTest(unittest.TestCase):
         owner.Получить(0).Истекает = 0
         self.assertIs(page(owner)["success"], False)
         self.assertEqual(owner.Количество(), 0)
+
+    def test_snapshot_json_values(self):
+        rows = [
+            r'{"Текст":"Лёд\\путь\n\"тест\"","ДаНет":true,"Число":-123456789012345.123456}',
+            r'{"Текст":"","ДаНет":false,"Число":0,"Список":[1,{"А":"Б"}]}',
+            r'{"Пусто":null,"Список":[null,{"А":null}]}',
+            r'{"Строка":"null","Дата":"2024-02-29T23:59:59","Число":0.000000001}',
+        ]
+
+        def decode(value):
+            return self.epf.ПрочитатьJSON2(json.dumps(value, ensure_ascii=False))
+
+        params = decode({"query": "ВЫБРАТЬ 1", "snapshot": True})
+        raw = decode({"success": True, "БуферСнимка": {"Строки": rows, "Схема": ""}})
+        page = self.epf.СтраницаСнимкаЗапроса(self.db.NewObject("Массив"), params, raw)
+        data = json.loads(self.epf.ЗаписатьJSON2(page), parse_float=Decimal)["data"]
+        self.assertEqual(data, [json.loads(row, parse_float=Decimal) for row in rows])
+        self.assertIs(data[0]["ДаНет"], True)
+        self.assertIs(data[1]["ДаНет"], False)
 
     def test_diagnostics_preset(self):
         profile = json.loads(self.epf.ЗаписатьJSON2(self.epf.НастройкиДиагностикиMCP()))
