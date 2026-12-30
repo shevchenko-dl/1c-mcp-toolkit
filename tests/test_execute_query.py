@@ -55,7 +55,48 @@ class QueryPageProxyTest(unittest.TestCase):
                 self.assertFalse(_matches_query_page({**page, **change}, 1, 1))
 
 
+class DateSerializationTest(unittest.TestCase):
+    def test_calendar_dates_in_all_bsl_serializers(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1] / "1c"
+        modules = (
+            "MCPToolkit/MCPToolkit/Ext/ObjectModule.bsl",
+            "MCPToolkit/MCPToolkit/Forms/Форма/Ext/Form/Module.bsl",
+            "MCPToolkit/MCPToolkit/Forms/ФормаНастройкиТочнойАнонимизации/Ext/Form/Module.bsl",
+            "MCPToolkitLauncher/MCPToolkitLauncher/Forms/Форма/Ext/Form/Module.bsl",
+        )
+        for module in modules:
+            with self.subTest(module=module):
+                lines = (root / module).read_text(encoding="utf-8-sig").splitlines()
+                expressions = [line.strip() for line in lines if "ДФ=yyyy-MM-ddTHH:mm:ss; ДП=" in line]
+                self.assertEqual(expressions, [
+                    'Возврат """" + Формат(Значение, "ДФ=yyyy-MM-ddTHH:mm:ss; ДП=") + """";'
+                ])
+
+
 class ExecuteQueryTest(unittest.TestCase):
+    def test_calendar_dates(self):
+        query = ('ВЫБРАТЬ ДАТАВРЕМЯ(2024, 2, 29, 23, 59, 59) КАК D, '
+                 'ДАТАВРЕМЯ(2024, 3, 1, 0, 0, 0) КАК Midnight, '
+                 '"2024-03-01T00:00:00Z" КАК Literal')
+        for snapshot in (False, True):
+            with self.subTest(snapshot=snapshot):
+                args = dict(query=query, limit=1)
+                if snapshot:
+                    args["snapshot"] = True
+                page = self.execute(args)
+                try:
+                    self.assertIs(page["success"], True)
+                    self.assertEqual(page["data"], [{
+                        "D": "2024-02-29T23:59:59", "Midnight": "2024-03-01T00:00:00",
+                        "Literal": "2024-03-01T00:00:00Z",
+                    }])
+                finally:
+                    if page.get("snapshot_id"):
+                        release = dict(args, snapshot_id=page["snapshot_id"], release_snapshot=True)
+                        self.assertIs(self.execute(release)["snapshot_released"], True)
+
     def execute(self, args, expected_status=200):
         port = os.environ.get("MCP_TEST_PORT")
         if not port:
