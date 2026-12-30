@@ -2461,10 +2461,22 @@ HEALTH_INCLUDE_CHANNEL_DETAILS=true
 }
 ```
 
+### Проверка возможностей подключения
+
+Вызовите MCP-инструмент `get_capabilities` без параметров или отправьте
+`POST /api/get_capabilities` с JSON `{}`. Ответ `data` содержит `toolkit_version`,
+при работе через прокси также `proxy_version`, и объект `capabilities`.
+У `execute_query` проверяйте `truncation_metadata`, `offset`, `max_limit` и
+`max_offset`, у `get_event_log` — `transaction_id` и `max_same_second_offset`.
+Версия описывает базовый выпуск. Проверяйте сами признаки, в том числе
+`capabilities.connection_id`. При ошибке поддержка неизвестна. Доступность
+конкретных инструментов зависит от настроек и прав.
+
 ### Профиль диагностики
 
 Укажите `TOOL_PROFILE=diagnostics` перед запуском Python-прокси (в том числе
-через Compose). Разрешены только `get_metadata`, `execute_query`, `get_event_log`.
+через Compose). Разрешены `get_metadata`, `execute_query`, `get_event_log` и
+служебный вызов `get_capabilities`.
 Остальные инструменты не регистрируются в MCP и REST, API деанонимизации отключён.
 Значение по умолчанию — `default`. Неизвестный профиль прерывает запуск.
 

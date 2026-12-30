@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 ResponseFormat = Literal["json", "toon"]
 
 
-DIAGNOSTIC_TOOLS = frozenset({"get_metadata", "execute_query", "get_event_log"})
+DIAGNOSTIC_TOOLS = frozenset({"get_metadata", "execute_query", "get_event_log", "get_capabilities"})
 
 
 class Settings:

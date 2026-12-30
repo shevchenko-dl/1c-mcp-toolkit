@@ -1919,6 +1919,11 @@ CLOSE_1C_SESSION_SCHEMA = {
 
 # List of all tool schemas
 ALL_TOOL_SCHEMAS = [
+    {
+        "name": "get_capabilities",
+        "description": "Версии и поддерживаемые возможности обработки и прокси",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
     EXECUTE_QUERY_SCHEMA,
     EXECUTE_CODE_SCHEMA,
     GET_METADATA_SCHEMA,

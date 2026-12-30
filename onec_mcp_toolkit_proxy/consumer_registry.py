@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import time
 import uuid
 
-HOST_TOOLS = frozenset({'execute_query', 'execute_code', 'get_metadata', 'get_event_log',
+HOST_TOOLS = frozenset({'execute_query', 'execute_code', 'get_metadata', 'get_event_log', 'get_capabilities',
                        'get_object_by_link', 'get_link_of_object',
                        'find_references_to_object', 'get_access_rights', 'get_bsl_syntax_help'})
 LEASE_SECONDS = 60.0

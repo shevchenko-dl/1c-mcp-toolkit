@@ -34,6 +34,16 @@ class EventLogTest(unittest.TestCase):
         result = self.epf.ВыполнитьКомандуНаСервере(command)
         return json.loads(self.epf.ЗаписатьJSON2(result))
 
+    def test_capabilities(self):
+        args = self.epf.ПрочитатьJSON2("{}")
+        self.assertFalse(self.epf.ПроверитьИНормализоватьАргументыИнструмента("get_capabilities", args))
+        cmd = self.epf.ПрочитатьJSON2('{"tool":"get_capabilities","params":{}}')
+        result = self.epf.ВыполнитьКомандуНаСервере(cmd)
+        data = json.loads(self.epf.ЗаписатьJSON2(result))["data"]
+        self.assertTrue(data["toolkit_version"])
+        self.assertTrue(data["capabilities"]["get_event_log"]["transaction_id"])
+        self.assertEqual(data["capabilities"]["execute_query"]["max_offset"], 1_000_000)
+
     def test_diagnostics_preset(self):
         profile = json.loads(self.epf.ЗаписатьJSON2(self.epf.НастройкиДиагностикиMCP()))
         self.assertEqual(profile["transport"], "embedded")

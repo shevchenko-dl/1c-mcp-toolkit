@@ -3032,7 +3032,16 @@
 	КонецЕсли;
 
 	// Диспетчеризация по имени инструмента
-	Если ИмяИнструмента = "execute_query" Тогда
+	Если ИмяИнструмента = "get_capabilities" Тогда
+		Возможности = Новый Структура;
+		Возможности.Вставить("execute_query", Новый Структура(
+			"truncation_metadata,offset,max_limit,max_offset", Истина, Истина, 1000, 1000000));
+		Возможности.Вставить("get_event_log", Новый Структура(
+			"transaction_id,max_same_second_offset", Истина, 10000));
+		Возможности.Вставить("connection_id", Истина);
+		ДанныеВерсии = Новый Структура("toolkit_version,capabilities", "1.10.0", Возможности);
+		Возврат Новый Структура("success,data", Истина, ДанныеВерсии);
+	ИначеЕсли ИмяИнструмента = "execute_query" Тогда
 
 		ТекстЗапроса = "";
 		ПараметрыЗапроса = Новый Соответствие;
@@ -20834,6 +20843,10 @@
 
 	Инструменты = Новый Массив;
 
+	Инструменты.Добавить(СоздатьСхемуИнструмента("get_capabilities",
+		"Report processing version and supported features. Does not grant access to disabled tools.",
+		Новый Структура("type,properties,additionalProperties", "object", Новый Структура, Ложь)));
+
 	// execute_query
 	ИмяИнструмента = "execute_query";
 	Если ПроверитьДоступностьИнструментаMCP(ИмяИнструмента) = Неопределено Тогда
@@ -24297,6 +24310,11 @@
 
 	ИмяИнструмента = КаноническоеИмяИнструментаMCP(ИмяИнструмента);
 	Если ИмяИнструмента = Неопределено Тогда Возврат "Неизвестный инструмент."; КонецЕсли;
+
+	Если ИмяИнструмента = "get_capabilities" Тогда
+		Если АргументыЗапроса.Количество() <> 0 Тогда Возврат "get_capabilities takes no arguments"; КонецЕсли;
+		Возврат Неопределено;
+	КонецЕсли;
 
 	Если ИмяИнструмента = "execute_query" Тогда
 		ДетальОшибки = ПроверитьИНормализоватьЦелоеПоле(АргументыЗапроса, "limit", 100, 1, 1000);
@@ -31263,7 +31281,7 @@
 // BEGIN GENERATED SERVER CORE: КаталогИменИнструментовMCP
 &НаКлиентеНаСервереБезКонтекста
 Функция КаталогИменИнструментовMCP()
-	Возврат РазделитьСтрокуПоРазделителю("execute_query,execute_code,get_metadata,get_event_log,get_object_by_link,get_link_of_object,find_references_to_object,get_access_rights,get_bsl_syntax_help,submit_for_deanonymization,get_screenshot,restart_1c_session,close_1c_session", ",");
+	Возврат РазделитьСтрокуПоРазделителю("execute_query,execute_code,get_metadata,get_event_log,get_object_by_link,get_link_of_object,find_references_to_object,get_access_rights,get_bsl_syntax_help,submit_for_deanonymization,get_screenshot,restart_1c_session,close_1c_session,get_capabilities", ",");
 КонецФункции
 // END GENERATED SERVER CORE: КаталогИменИнструментовMCP
 
@@ -31330,6 +31348,7 @@
 Функция ПроверитьДоступностьИнструментаMCP(ИмяИнструмента)
 	ОтказВызова = ПроверитьИмяИнструментаMCP(ИмяИнструмента);
 	Если ОтказВызова <> Неопределено Тогда Возврат ОтказВызова; КонецЕсли;
+	Если ИмяИнструмента = "get_capabilities" Тогда Возврат Неопределено; КонецЕсли;
 	Если ПараметрЗапуска = "mcp-diagnostics"
 		И ИмяИнструмента <> "execute_query" И ИмяИнструмента <> "get_metadata"
 		И ИмяИнструмента <> "get_event_log" Тогда

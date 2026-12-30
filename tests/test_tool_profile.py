@@ -17,7 +17,7 @@ class ProfileTest(unittest.TestCase):
 import asyncio
 from onec_mcp_toolkit_proxy.server import routes, settings
 from onec_mcp_toolkit_proxy.mcp_handler import mcp, _execute_1c_command
-expected = {"execute_query", "get_event_log", "get_metadata"}
+expected = {"execute_query", "get_event_log", "get_metadata", "get_capabilities"}
 assert {r.path[5:] for r in routes if r.path.startswith('/api/')} == expected
 assert {t.name for t in asyncio.run(mcp.list_tools())} == expected
 assert not settings.deanonymization_api_enabled
