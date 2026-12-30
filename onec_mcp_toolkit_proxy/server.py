@@ -640,7 +640,8 @@ routes = [
 if settings.diagnostics_only:
     routes = [
         route for route in routes
-        if not route.path.startswith("/api/") or route.path[5:] in DIAGNOSTIC_TOOLS
+        if route.path != "/1c/anonymization_mappings"
+        and (not route.path.startswith("/api/") or route.path[5:] in DIAGNOSTIC_TOOLS)
     ]
 
 app = Starlette(

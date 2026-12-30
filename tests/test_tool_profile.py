@@ -19,6 +19,7 @@ from onec_mcp_toolkit_proxy.server import routes, settings
 from onec_mcp_toolkit_proxy.mcp_handler import mcp, _execute_1c_command
 expected = {"execute_query", "get_event_log", "get_metadata", "get_capabilities"}
 assert {r.path[5:] for r in routes if r.path.startswith('/api/')} == expected
+assert "/1c/anonymization_mappings" not in {r.path for r in routes}
 assert {t.name for t in asyncio.run(mcp.list_tools())} == expected
 assert not settings.deanonymization_api_enabled
 for tool in ('execute_code', 'get_screenshot', 'restart_1c_session', 'close_1c_session',
