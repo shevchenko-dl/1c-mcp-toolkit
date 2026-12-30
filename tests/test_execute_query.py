@@ -76,6 +76,30 @@ class DateSerializationTest(unittest.TestCase):
 
 
 class ExecuteQueryTest(unittest.TestCase):
+    def test_json_response_with_source(self):
+        query = (r'ВЫБРАТЬ ИСТИНА КАК ДаНет, -12345.125 КАК Число, '
+                 r'"Лёд\путь ""тест""" КАК Текст, "" КАК Пусто')
+        expected = [{"ДаНет": True, "Число": -12345.125, "Текст": 'Лёд\\путь "тест"', "Пусто": ""}]
+        source = None
+        for snapshot in (False, True):
+            with self.subTest(snapshot=snapshot):
+                args = dict(query=query, snapshot=snapshot, include_schema=True)
+                page = self.execute(args)
+                try:
+                    self.assertIs(page["success"], True)
+                    self.assertEqual(page["data"], expected)
+                    self.assertIs(page["data"][0]["ДаНет"], True)
+                    self.assertIn("schema", page)
+                    self.assertTrue(page["connection_id"])
+                    if source is not None:
+                        self.assertEqual(page["connection_id"], source)
+                    source = page["connection_id"]
+                    self.assertFalse({"_original_data_json", "_original_data_anon_marker"} & page.keys())
+                finally:
+                    if page.get("snapshot_id"):
+                        release = dict(args, snapshot_id=page["snapshot_id"], release_snapshot=True)
+                        self.assertIs(self.execute(release)["snapshot_released"], True)
+
     def test_calendar_dates(self):
         query = ('ВЫБРАТЬ ДАТАВРЕМЯ(2024, 2, 29, 23, 59, 59) КАК D, '
                  'ДАТАВРЕМЯ(2024, 3, 1, 0, 0, 0) КАК Midnight, '
