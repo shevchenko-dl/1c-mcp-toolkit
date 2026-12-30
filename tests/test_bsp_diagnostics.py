@@ -1,4 +1,5 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.client
 import json
@@ -6,6 +7,7 @@ import os
 from pathlib import Path
 from unittest.mock import Mock
 import tempfile
+import time
 import unittest
 
 from scripts.prepare_bsp_diagnostics import ENABLED, MARKER, MODULES, SOURCE, SYNTHETIC, prepare
@@ -160,6 +162,18 @@ class BspHttpTest(unittest.TestCase):
             return reply.status, reply.headers, reply.read().decode("utf-8-sig")
         finally:
             conn.close()
+
+    def test_queue_rearms_after_idle_and_burst(self):
+        # Wait across multiple native timeouts. No session secret is required.
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for _ in range(2):
+                time.sleep(0.65)
+                replies = [pool.submit(self.request, "/health") for _ in range(6)]
+                for reply in replies:
+                    status, headers, _ = reply.result(timeout=12)
+                    self.assertEqual(status, 401)
+                    self.assertEqual(headers.get("WWW-Authenticate"), "Bearer")
+        self.assertEqual(self.request("/health")[0], 401)
 
     def test_auth_required(self):
         for path, args in [
