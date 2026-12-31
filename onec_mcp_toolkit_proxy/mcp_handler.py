@@ -428,8 +428,8 @@ async def _execute_bound_1c_command(tool: str, params: Dict[str, Any], channel: 
         logger.info(f"Command {command_id} completed successfully on channel '{channel}'")
         from .consumer_registry import check_current
         check_current()
-        if isinstance(result, dict) and "base" in result:
-            source_metadata = {"base": result["base"]}
+        if isinstance(result, dict):
+            source_metadata = {key: result[key] for key in ("base", "connection_id") if key in result}
 
         # Anonymize response before formatting
         if _do_anon:
