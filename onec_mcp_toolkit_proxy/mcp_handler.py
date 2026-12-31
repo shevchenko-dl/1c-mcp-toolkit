@@ -26,7 +26,7 @@ from mcp.types import ImageContent, TextContent
 from pydantic import Field, ValidationError, BeforeValidator
 
 from .command_queue import channel_command_queue
-from .config import settings
+from .config import DIAGNOSTIC_TOOLS, settings
 from .anonymizer import AnonymizerRegistry
 from .response_formatter import format_tool_result, is_toon_available
 from .tools import (
@@ -302,6 +302,8 @@ mcp = FastMCP(
 
 
 async def _execute_1c_command(tool: str, params: Dict[str, Any], channel: str = "default", timeout: Optional[float] = None) -> Dict[str, Any]:
+    if settings.diagnostics_only and tool not in DIAGNOSTIC_TOOLS:
+        return {"success": False, "error": "Tool disabled by diagnostics profile"}
     from .consumer_registry import consumer_registry, current_consumer, ConsumerChanged
     duration = float(timeout if timeout is not None else settings.timeout)
     async def bound_call():
@@ -1714,6 +1716,12 @@ if settings.anonymization_enabled:
         channel = _get_channel_from_context(ctx)
         result = await _execute_1c_command("submit_for_deanonymization", {"text": text}, channel=channel)
         return result
+
+
+if settings.diagnostics_only:
+    for _tool in list(mcp._tool_manager.list_tools()):
+        if _tool.name not in DIAGNOSTIC_TOOLS:
+            mcp.remove_tool(_tool.name)
 
 
 def _apply_anonymization_notice_to_tools() -> None:
