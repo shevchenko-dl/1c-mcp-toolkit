@@ -205,6 +205,62 @@ class EventLogTest(unittest.TestCase):
             else:
                 self.assertNotEqual(row["Ref"]["Представление"], "ref")
 
+    def test_page_classification_cache(self):
+        def decode(value):
+            return self.epf.ПрочитатьJSON2(json.dumps(value, ensure_ascii=False))
+
+        def encode(value):
+            return json.loads(self.epf.ЗаписатьJSON2(value))
+
+        uid = "01234567-89ab-cdef-0123-456789abcdef"
+        runtime = self.epf.СоздатьКонтекстРантайма(str(uuid.uuid4()), str(uuid.uuid4()), 1, "test")
+        runtime.НастройкиТочнойАнонимизации = decode({"Правила": [], "АгрессивныйРежим": False})
+        runtime.ПравилаRegex = decode([{"enabled": True, "pattern": "example", "category": "TAG"}])
+        packed = bool(self.epf.СведенияОВнешнейОбработке().БезопасныйРежим)
+
+        def project(values, keep):
+            # Two columns with the same input but different policies. Swap them on the next page.
+            cols = [{"name": k, "anonymization_mode": "force_keep" if k == keep else "default"}
+                    for k in ("LeftText", "RightText")]
+            rows = [{"LeftText": t, "RightText": t} for t in values]
+            ctx = decode({"Результат": {"success": True, "schema": {"columns": cols}, "data": rows},
+                          "ТекстыЗапросаRegex": [], "ЕстьТекстыДляRegex": False,
+                          "МаппингИндексов": [], "ВключённыеПравилаJSON": "", "ТекстыJSON": ""})
+            self.epf.АнонимизироватьРезультатВстроенный(runtime, ctx.Результат, ctx)
+            self.epf.ПодготовитьЗащищенныйПакетRegex(ctx)
+            page = encode(ctx)
+            self.assertEqual(page["Результат"]["data"], rows)
+            self.assertNotIn("КешДиапазонов", page)
+            reference = decode({"ТекстыЗапросаRegex": values})
+            self.epf.ПодготовитьЗащищенныйПакетRegex(reference)
+            plain = encode(reference)
+            self.assertEqual(page["УчасткиRegex"], plain["УчасткиRegex"])
+            expected = [(p["ИндексТекста"], p["Смещение"]) for p in plain["КартаУчастковRegex"]]
+            mapping = page["МаппингИндексов"]
+            actual = [(mapping[p["ИндексТекста"]]["СтрокаИндекс"], p["Смещение"])
+                      for p in page["КартаУчастковRegex"]]
+            self.assertEqual(actual, expected)
+            self.assertTrue(all(x["ИмяКолонки"] != keep for x in mapping))
+            if packed:
+                self.assertNotIn(uid, page["УчасткиRegex"])
+                self.assertNotIn(uid, page["УчасткиСтрокаV1"].replace("z" + uid, ""))
+            return page["УчасткиRegex"]
+
+        mixed = "Я😀 " + uid + " test@example.org [TAG-00042] end"
+        link = "e1cib/data/Catalog.Example?ref=" + "a" * 32
+        values = [uid, uid.upper(), mixed, "", link, link + "!", "[TAG-00042]", "[tag-00042]",
+                  mixed + " ", mixed.replace("Я", "я"), "x" * 256, "y" * 257, "[A-00001]!" * 17,
+                  "b" * 32, "b" * 31 + "z", "z" + uid, mixed, uid, "last"]
+        first = project(values * 3, "LeftText")
+        self.assertEqual(first, project(values * 3, "RightText"))
+        self.assertEqual(first.count(" end"), 9)
+        self.assertIn(" end ", first)
+        self.assertIn("b" * 31 + "z", first)
+        # One page with more distinct candidates than the cache can retain.
+        many = [str(uuid.UUID(int=i)) for i in range(1, 4100)]
+        self.assertEqual(project(many + [mixed, mixed, many[0]], "RightText"),
+                         ["Я😀 ", " test@example.org ", " end"] * 2)
+
     def test_packed_query_masks_only_available_segments(self):
         uid = "01234567-89ab-cdef-0123-456789abcdef"
         mail = "a@example.org"
