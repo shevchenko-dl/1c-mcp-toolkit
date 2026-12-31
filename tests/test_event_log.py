@@ -47,6 +47,7 @@ class EventLogTest(unittest.TestCase):
         full = self.read(**args)
         self.assertEqual([x["event"] for x in full["data"]], events)
         self.assertEqual(len({x["date"] for x in full["data"]}), 1)
+        self.assertTrue(all(x["transaction_id"] is None for x in full["data"]))
         for index, event in enumerate(events):
             page = self.read(limit=1, **args)
             self.assertEqual([x["event"] for x in page["data"]], [event])
@@ -56,3 +57,27 @@ class EventLogTest(unittest.TestCase):
         self.assertEqual(self.read(**args)["data"], [])
         args["same_second_offset"] = 4
         self.assertIs(self.read(**args)["success"], False)
+
+    def test_transactions(self):
+        event = "ToolkitTest.Tx" + uuid.uuid4().hex[:8]
+        for commit in (True, False):
+            self.db.НачатьТранзакцию()
+            try:
+                for _ in range(2):
+                    self.db.ЗаписьЖурналаРегистрации(
+                        event, self.db.УровеньЖурналаРегистрации.Информация, None, None, "test",
+                        self.db.РежимТранзакцииЗаписиЖурналаРегистрации.Транзакционная)
+            finally:
+                if commit:
+                    self.db.ЗафиксироватьТранзакцию()
+                else:
+                    self.db.ОтменитьТранзакцию()
+        time.sleep(1)
+        rows = self.read(events=[event])["data"]
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(x["transaction_id"] for x in rows))
+        self.assertEqual(len({x["transaction_id"] for x in rows}), 2)
+        for status in ("Committed", "RolledBack"):
+            ids = [x["transaction_id"] for x in rows if x["transaction_status"] == status]
+            self.assertEqual(len(ids), 2)
+            self.assertEqual(ids[0], ids[1])
