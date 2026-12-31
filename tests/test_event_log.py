@@ -130,6 +130,66 @@ class EventLogTest(unittest.TestCase):
             self.assertFalse(rejected["success"])
             self.assertNotIn("data", rejected)
 
+    def test_packed_query_masks_only_available_segments(self):
+        uid = "01234567-89ab-cdef-0123-456789abcdef"
+        mail = "a@example.org"
+        prefix = 'Я😀:\x1f"\\'
+        texts = ["", uid, "[TAG-00042]", prefix + mail + " " + uid + " " + mail, "z" * 1001]
+
+        def field(value):
+            return f"{len(value.encode('utf-16-le')) // 2}:{value}"
+
+        def run(change=None):
+            rows = [{"Text": text} for text in texts]
+            mapping = [{"СтрокаИндекс": i, "ИмяКолонки": "Text", "ТипЗначения": "Строка"}
+                       for i in range(len(rows))]
+            raw = {"Результат": {"success": True, "data": rows}, "МаппингИндексов": mapping,
+                   "ТекстыЗапросаRegex": texts,
+                   "ПравилаПакетаV1": [{"pattern": r"\S+@\S+", "category": "EMAIL"}]}
+            ctx = self.epf.ПрочитатьJSON2(json.dumps(raw, ensure_ascii=False))
+            self.epf.ПодготовитьЗащищенныйПакетRegex(ctx)
+            parts = [prefix + mail + " ", " " + mail, texts[-1]]
+            self.assertEqual(ctx.УчасткиСтрокаV1, "T1:" + field(ctx.НомерПакетаV1) + "3:" +
+                             "".join(map(field, parts)))
+            self.assertEqual(ctx.ПравилаСтрокаV1, "R1:1:" + field(r"\S+@\S+") + field("EMAIL"))
+            hit = dict(start=len(prefix.encode("utf-16-le")) // 2, length=len(mail),
+                       match=mail, category="EMAIL")
+            answer = [1, ctx.НомерПакетаV1, 3, [[0, [hit]], [1, [dict(hit, start=1)]]], 2]
+            if change:
+                change(answer, hit)
+            runtime = self.epf.СоздатьКонтекстРантайма(str(uuid.uuid4()), str(uuid.uuid4()), 1, "test")
+            self.epf.ПрименитьРезультатRegex(runtime, json.dumps(answer), ctx)
+            return json.loads(self.epf.ЗаписатьJSON2(ctx.Результат))
+
+        ok = run()
+        self.assertTrue(ok["success"])
+        values = [row["Text"] for row in ok["data"]]
+        self.assertEqual(values[:3], texts[:3])
+        self.assertEqual(values[-1], texts[-1])
+        self.assertTrue(values[3].startswith(prefix + "[EMAIL-"))
+        self.assertEqual(values[3].count("[EMAIL-"), 2)
+        self.assertIn(uid, values[3])
+        self.assertNotIn("@", values[3])
+        for key, change in {
+            "version": lambda a, h: a.__setitem__(0, 2),
+            "id": lambda a, h: a.__setitem__(1, uid),
+            "count": lambda a, h: a.__setitem__(2, 4),
+            "short": lambda a, h: a.pop(),
+            "missing": lambda a, h: a[3].pop(),
+            "duplicate": lambda a, h: a[3][1].__setitem__(0, 0),
+            "out-of-range": lambda a, h: a[3][1].__setitem__(0, 3),
+            "fraction": lambda a, h: a[3][0].__setitem__(0, 0.5),
+            "reverse": lambda a, h: a[3].reverse(),
+            "overlap": lambda a, h: (a[3][0][1].append(h), a.__setitem__(4, 3)),
+            "category": lambda a, h: h.update(category="OTHER"),
+            "content": lambda a, h: h.update(match="b@example.org"),
+            "bounds": lambda a, h: h.update(length=30),
+        }.items():
+            with self.subTest(key=key):
+                error = run(change)
+                self.assertFalse(error["success"])
+                self.assertNotIn("data", error)
+
     def test_diagnostics_preset(self):
         profile = json.loads(self.epf.ЗаписатьJSON2(self.epf.НастройкиДиагностикиMCP()))
         self.assertEqual(profile["transport"], "embedded")

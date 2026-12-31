@@ -15,7 +15,11 @@ namespace regex_helper {
 class RegexHelperComponent : public IComponentBase {
 public:
     RegexHelperComponent() = default;
+#ifdef REGEXHELPER_GNU_WIN64
+    ~RegexHelperComponent();
+#else
     ~RegexHelperComponent() override;
+#endif
 
     // IInitDoneBase
     bool ADDIN_API Init(void* disp) override;
@@ -54,6 +58,7 @@ private:
         eMethodFindMatchesInTexts = 0,
         eMethodValidatePattern,
         eMethodVersion,
+        eMethodFindMatchesPackedV1,
         eMethodLast
     };
 
@@ -76,13 +81,16 @@ private:
     std::vector<std::wstring> ParseTextsJson(const std::wstring& json);
 
     // Process one text with given rules, respecting protected_ranges
-    std::vector<Match> ProcessText(const std::wstring& text, const std::vector<Rule>& rules);
+    std::vector<Match> ProcessText(const std::wstring& text, const std::vector<Rule>& rules,
+                                   bool* success = nullptr);
+    std::wstring FindMatchesPackedV1(const std::wstring& rules, const std::wstring& texts);
 
     // Get or compile regex (cached); returns nullptr on compile error
     pcre2_code_16* GetOrCompile(const std::wstring& pattern);
 
     // Serialize result to JSON:
     // [[{"match":"...","start":N,"length":N,"category":"..."},...],...]
+    bool AppendMatches(std::wstring& out, const std::vector<Match>& matches, size_t limit);
     std::wstring SerializeResults(const std::vector<std::vector<Match>>& results);
 
     // JSON helpers

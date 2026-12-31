@@ -4,6 +4,8 @@
 #include <cstring>
 #include <algorithm>
 #include <sstream>
+#include <memory>
+#include <string_view>
 
 #ifdef _WINDOWS
 #include <windows.h>
@@ -33,12 +35,14 @@ const wchar_t* RegexHelperComponent::method_names_en_[] = {
     L"FindMatchesInTexts",
     L"ValidatePattern",
     L"Version",
+    L"FindMatchesPackedV1",
 };
 
 const wchar_t* RegexHelperComponent::method_names_ru_[] = {
     L"НайтиСовпаденияВТекстах",
     L"ПроверитьШаблон",
     L"Версия",
+    L"НайтиСовпаденияПакетаV1",
 };
 
 // ============================================================================
@@ -117,6 +121,7 @@ const WCHAR_T* RegexHelperComponent::GetMethodName(const long lMethodNum,
 
 long RegexHelperComponent::GetNParams(const long lMethodNum) {
     switch (lMethodNum) {
+        case eMethodFindMatchesPackedV1:
         case eMethodFindMatchesInTexts: return 2;
         case eMethodValidatePattern:   return 1;
         case eMethodVersion:           return 0;
@@ -131,7 +136,8 @@ bool RegexHelperComponent::GetParamDefValue(const long /*lMethodNum*/,
 }
 
 bool RegexHelperComponent::HasRetVal(const long lMethodNum) {
-    return lMethodNum == eMethodFindMatchesInTexts ||
+    return lMethodNum == eMethodFindMatchesPackedV1 ||
+           lMethodNum == eMethodFindMatchesInTexts ||
            lMethodNum == eMethodValidatePattern ||
            lMethodNum == eMethodVersion;
 }
@@ -149,6 +155,23 @@ bool RegexHelperComponent::CallAsFunc(const long lMethodNum,
     if (!pvarRetValue) return false;
 
     switch (lMethodNum) {
+        case eMethodFindMatchesPackedV1: {
+            if (!paParams || lSizeArray != 2) return false;
+            try {
+                for (int i = 0; i < 2; ++i) {
+                    const auto& arg = paParams[i];
+                    if (TV_VT(&arg) != VTYPE_PWSTR || !arg.pwstrVal ||
+                        arg.wstrLen > (i == 0 ? 1048576u : 16777216u)) return false;
+                }
+                const auto reply = FindMatchesPackedV1(GetWStringFromVariant(paParams),
+                                                        GetWStringFromVariant(paParams + 1));
+                return !reply.empty() && SetWStringToVariant(pvarRetValue, reply);
+            } catch (...) {
+                // Never pass a partial answer or raw input across NativeAPI on error.
+                return false;
+            }
+        }
+
         case eMethodFindMatchesInTexts: {
             if (lSizeArray < 2) return false;
             std::wstring rules_json = GetWStringFromVariant(&paParams[0]);
@@ -244,8 +267,98 @@ pcre2_code_16* RegexHelperComponent::GetOrCompile(const std::wstring& pattern) {
     return re;
 }
 
+namespace {
+// Frames are counted in UTF-16 code units, including on hosts with 32-bit wchar_t.
+class FrameReader {
+public:
+    FrameReader(const std::wstring& value, std::wstring_view magic) : rest(value) {
+        if (rest.substr(0, magic.size()) != magic) { valid = false; return; }
+        rest.remove_prefix(magic.size());
+    }
+
+    size_t number(size_t limit) {
+        if (!valid) return 0;
+        const size_t colon = rest.find(L':');
+        if (colon == 0 || colon > 8 || (colon > 1 && rest.front() == L'0')) { valid = false; return {}; }
+        size_t n = 0;
+        for (size_t i = 0; i < colon; ++i) {
+            if (rest[i] < L'0' || rest[i] > L'9') { valid = false; return {}; }
+            n = n * 10 + (rest[i] - L'0');
+        }
+        if (n > limit) { valid = false; return {}; }
+        rest.remove_prefix(colon + 1);
+        return n;
+    }
+
+    std::wstring field() {
+        size_t n = number(rest.size());
+        if (!n || n > rest.size()) { valid = false; return {}; }
+        std::wstring value(rest.substr(0, n));
+        rest.remove_prefix(n);
+        for (size_t i = 0; i < n; ++i) {
+            const auto c = value[i];
+            if (c == 0 || (c >= 0xDC00 && c <= 0xDFFF)) { valid = false; return {}; }
+            if (c >= 0xD800 && c <= 0xDBFF &&
+                (++i >= n || value[i] < 0xDC00 || value[i] > 0xDFFF)) { valid = false; return {}; }
+        }
+        return value;
+    }
+
+    bool finished() const { return valid && rest.empty(); }
+
+private:
+    bool valid = true;
+    std::wstring_view rest;
+};
+} // namespace
+
+std::wstring RegexHelperComponent::FindMatchesPackedV1(
+        const std::wstring& rule_frame, const std::wstring& text_frame) {
+    FrameReader r(rule_frame, L"R1:");
+    const auto rule_count = r.number(4096);
+    if (!rule_count) return {};
+    std::vector<Rule> rules;
+    for (size_t i = 0; i < rule_count; ++i) {
+        Rule rule{r.field(), r.field()};
+        if (rule.pattern.empty() || rule.category.empty() || !GetOrCompile(rule.pattern)) return {};
+        rules.push_back(std::move(rule));
+    }
+    if (!r.finished()) return {};
+
+    FrameReader t(text_frame, L"T1:");
+    const auto id = t.field();
+    if (id.size() != 36 || id.find_first_not_of(L"0123456789abcdefABCDEF-") != id.npos)
+        return {};
+    const auto count = t.number(1000000);
+    if (!count) return {};
+    // Ordered sparse rows. Every segment is processed, only rows with hits are returned.
+    std::wstring out = L"[1,\"" + id + L"\"," + std::to_wstring(count) + L",[";
+    size_t hits = 0;
+    for (size_t i = 0; i < count; ++i) {
+        auto segment = t.field();
+        if (segment.empty()) return {};
+        bool success = false;
+        const auto matches = ProcessText(segment, rules, &success);
+        if (!success) return {};
+        if (matches.empty()) continue;
+        if (hits) out += L',';
+        out += L"[" + std::to_wstring(i) + L",";
+        if (!AppendMatches(out, matches, 16777216)) return {};
+        out += L']';
+        hits += matches.size();
+    }
+    if (!t.finished()) return {};
+    out += L"]," + std::to_wstring(hits) + L"]";
+    if (out.size() > 16777216) return {};
+    return out;
+}
+
 std::vector<RegexHelperComponent::Match> RegexHelperComponent::ProcessText(
-        const std::wstring& text, const std::vector<Rule>& rules) {
+        const std::wstring& text, const std::vector<Rule>& rules, bool* success) {
+    // Invalid V1 input and PCRE2 errors are normal failure paths, not exceptions.
+    // The legacy caller still skips invalid rules as before.
+    const bool strict = success != nullptr;
+    if (strict) *success = false;
 
     // protected_ranges: list of [start, end) — initially scan for existing tokens
     std::vector<std::pair<int,int>> protected_ranges;
@@ -261,8 +374,12 @@ std::vector<RegexHelperComponent::Match> RegexHelperComponent::ProcessText(
     {
         static const wchar_t* kTokenPattern = L"\\[[A-Z]+-\\d+\\]";
         pcre2_code_16* token_re = GetOrCompile(kTokenPattern);
+        if (!token_re && strict) return {};
         if (token_re) {
             pcre2_match_data_16* md = pcre2_match_data_create_from_pattern_16(token_re, nullptr);
+            std::unique_ptr<pcre2_match_data_16, decltype(&pcre2_match_data_free_16)>
+                token_data(md, pcre2_match_data_free_16);
+            if (!md && strict) return {};
             if (md) {
                 PCRE2_SIZE offset = 0;
                 size_t text_len = text.size();
@@ -270,6 +387,8 @@ std::vector<RegexHelperComponent::Match> RegexHelperComponent::ProcessText(
                     int rc = pcre2_match_16(token_re,
                         text_ptr,
                         text_len, offset, 0, md, nullptr);
+                    if (strict && rc < 0 && rc != PCRE2_ERROR_NOMATCH)
+                        return {};
                     if (rc < 0) break;
                     PCRE2_SIZE* ov = pcre2_get_ovector_pointer_16(md);
                     int mstart = static_cast<int>(ov[0]);
@@ -281,7 +400,6 @@ std::vector<RegexHelperComponent::Match> RegexHelperComponent::ProcessText(
                         offset++;
                     }
                 }
-                pcre2_match_data_free_16(md);
             }
         }
     }
@@ -292,9 +410,13 @@ std::vector<RegexHelperComponent::Match> RegexHelperComponent::ProcessText(
         if (rule.pattern.empty()) continue;
 
         pcre2_code_16* re = GetOrCompile(rule.pattern);
-        if (!re) continue; // invalid pattern — skip
+        if (!re && strict) return {};
+        if (!re) continue;
 
         pcre2_match_data_16* md = pcre2_match_data_create_from_pattern_16(re, nullptr);
+        std::unique_ptr<pcre2_match_data_16, decltype(&pcre2_match_data_free_16)>
+            match_data(md, pcre2_match_data_free_16);
+        if (!md && strict) return {};
         if (!md) continue;
 
         PCRE2_SIZE offset = 0;
@@ -305,12 +427,24 @@ std::vector<RegexHelperComponent::Match> RegexHelperComponent::ProcessText(
                 text_ptr,
                 text_len, offset, 0, md, nullptr);
 
+            if (strict && rc < 0 && rc != PCRE2_ERROR_NOMATCH)
+                return {};
             if (rc < 0) break;
 
             PCRE2_SIZE* ov = pcre2_get_ovector_pointer_16(md);
             int mstart = static_cast<int>(ov[0]);
             int mend   = static_cast<int>(ov[1]);
             int mlen   = mend - mstart;
+
+            if (strict && mlen < 0) return {};
+            if (strict && mlen == 0) {
+                // Advance one Unicode scalar, never into the middle of a UTF-16 pair.
+                if (ov[1] >= text_len) break;
+                offset = ov[1] + 1;
+                if (offset < text_len && text[offset] >= 0xDC00 && text[offset] <= 0xDFFF)
+                    ++offset;
+                continue;
+            }
 
             // Advance past zero-length match
             PCRE2_SIZE next_offset = (mlen == 0) ? offset + 1
@@ -339,13 +473,13 @@ std::vector<RegexHelperComponent::Match> RegexHelperComponent::ProcessText(
             offset = next_offset;
         }
 
-        pcre2_match_data_free_16(md);
     }
 
     // Sort by start DESC (for right-to-left replacement in 1C)
     std::sort(accepted.begin(), accepted.end(),
         [](const Match& a, const Match& b) { return a.start > b.start; });
 
+    if (strict) *success = true;
     return accepted;
 }
 
@@ -490,10 +624,40 @@ std::wstring RegexHelperComponent::JsonEscape(const std::wstring& s) {
             case L'\n': out += L"\\n";  break;
             case L'\r': out += L"\\r";  break;
             case L'\t': out += L"\\t";  break;
-            default:    out += ch;      break;
+            default:
+                if (ch < 0x20) {
+                    constexpr wchar_t hex[] = L"0123456789abcdef";
+                    out += L"\\u00";
+                    out += hex[ch >> 4];
+                    out += hex[ch & 15];
+                } else {
+                    out += ch;
+                }
+                break;
         }
     }
     return out;
+}
+
+bool RegexHelperComponent::AppendMatches(std::wstring& out, const std::vector<Match>& matches,
+                                         size_t limit) {
+    out += L'[';
+    for (size_t j = 0; j < matches.size(); ++j) {
+        if (j > 0) out += L',';
+        const auto& m = matches[j];
+        out += L"{\"match\":\"";
+        out += JsonEscape(m.match_text);
+        out += L"\",\"start\":";
+        out += std::to_wstring(m.start);
+        out += L",\"length\":";
+        out += std::to_wstring(m.length);
+        out += L",\"category\":\"";
+        out += JsonEscape(m.category);
+        out += L"\"}";
+        if (out.size() > limit) return false;
+    }
+    out += L']';
+    return true;
 }
 
 std::wstring RegexHelperComponent::SerializeResults(
@@ -503,22 +667,7 @@ std::wstring RegexHelperComponent::SerializeResults(
     out += L'[';
     for (size_t i = 0; i < results.size(); ++i) {
         if (i > 0) out += L',';
-        out += L'[';
-        const auto& matches = results[i];
-        for (size_t j = 0; j < matches.size(); ++j) {
-            if (j > 0) out += L',';
-            const auto& m = matches[j];
-            out += L"{\"match\":\"";
-            out += JsonEscape(m.match_text);
-            out += L"\",\"start\":";
-            out += std::to_wstring(m.start);
-            out += L",\"length\":";
-            out += std::to_wstring(m.length);
-            out += L",\"category\":\"";
-            out += JsonEscape(m.category);
-            out += L"\"}";
-        }
-        out += L']';
+        AppendMatches(out, results[i], std::wstring::npos);
     }
     out += L']';
     return out;

@@ -107,6 +107,19 @@ class BspDiagnosticsTest(unittest.TestCase):
         check = 'ПроверитьПодтверждениеАнонимизации(Результат, ДанныеЗапроса, "", "", "rest")'
         self.assertIn("Возврат Неопределено", sync.split(check, 1)[1].split("КонецЕсли;", 1)[0])
 
+    def test_packed_native_template(self):
+        from scripts.prepare_bsp_diagnostics import PACKED_SHA256, REGEX_TEMPLATE
+        from unittest.mock import patch
+
+        binary = (SOURCE / REGEX_TEMPLATE).read_bytes()
+        with patch("scripts.prepare_bsp_diagnostics.PACKED_SHA256", "0" * 64):
+            with self.assertRaises(ValueError):
+                prepare(SOURCE, self.dest)
+        self.assertFalse(self.dest.exists())
+        prepare(SOURCE, self.dest)
+        self.assertEqual(hashlib.sha256((self.dest / REGEX_TEMPLATE).read_bytes()).hexdigest(), PACKED_SHA256)
+        self.assertEqual((SOURCE / REGEX_TEMPLATE).read_bytes(), binary)
+
     def test_normal_build_has_no_unmasked_binding(self):
         prepare(SOURCE, self.dest)
         self.assertEqual((self.dest / MODULES[1]).read_bytes().count(SYNTHETIC), 1)

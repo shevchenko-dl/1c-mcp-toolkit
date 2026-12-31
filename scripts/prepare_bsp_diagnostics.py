@@ -1,5 +1,6 @@
 """Prepare a separate BSP diagnostics source tree for Designer. No EPF is overwritten."""
 import argparse
+import hashlib
 import shutil
 import tempfile
 from pathlib import Path
@@ -13,6 +14,9 @@ MARKER = "Возврат Ложь; // BSP_DIAGNOSTICS_BUILD".encode()
 ENABLED = "Возврат Истина; // BSP_DIAGNOSTICS_BUILD".encode()
 
 
+PACKED_DLL = SOURCE.parents[1] / "native_components/RegexHelper/win64/RegexHelper.bin"
+PACKED_SHA256 = "f1445687e8769e8cea5ac9796c3845fd9352d505ec2056b58450f0d75448753d"
+REGEX_TEMPLATE = "MCPToolkit/Templates/RegexHelper/Ext/Template.bin"
 SYNTHETIC = 'Возврат ""; // BSP_SYNTHETIC_IB'.encode()
 
 
@@ -47,6 +51,14 @@ def prepare(source: Path, destination: Path, *, synthetic_ib: Path = None) -> Pa
             form.write_bytes(data.replace(SYNTHETIC, synthetic_binding(synthetic_ib)))
         if not (stage / "MCPToolkit.xml").is_file():
             raise ValueError("Missing MCPToolkit.xml")
+        # Match the BSP code to the tested Win64 NativeAPI implementation.
+        component = PACKED_DLL.read_bytes()
+        if hashlib.sha256(component).hexdigest() != PACKED_SHA256:
+            raise ValueError("Unexpected BSP RegexHelper binary")
+        template = stage / REGEX_TEMPLATE
+        if not template.is_file():
+            raise ValueError("Missing RegexHelper template")
+        template.write_bytes(component)
         stage.rename(destination)
     return destination / "MCPToolkit.xml"
 
