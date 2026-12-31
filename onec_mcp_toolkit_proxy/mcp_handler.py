@@ -1044,10 +1044,12 @@ async def get_event_log(
             - application: Application type
             - computer: Computer name
             - transaction_status: Transaction status
+            - transaction_id: Opaque event log transaction value, null if unavailable
         - count: Number of returned records
         - last_date: ISO 8601 date of last record (cursor for pagination, only with date filter)
         - next_same_second_offset: Accumulated offset for next page (only with date filter)
-        - has_more: Boolean indicating if there are more records (only with date filter)
+        - has_more: More records exist. Use a fixed date range for pagination.
+          If a second exceeds 10000 matches, narrow the filters.
         - error: Error message (if failed)
 
     Example:
