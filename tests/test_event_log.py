@@ -205,6 +205,50 @@ class EventLogTest(unittest.TestCase):
             else:
                 self.assertNotEqual(row["Ref"]["Представление"], "ref")
 
+    def test_query_response_json(self):
+        bsp = bool(self.epf.СведенияОВнешнейОбработке().БезопасныйРежим)
+
+        def check(value, simple):
+            old = self.epf.ЗаписатьJSON2(value)
+            new = self.epf.ЗаписатьОтветЗапросаJSON(value)
+            def parsed(raw):
+                return json.loads(raw, parse_float=Decimal)
+            self.assertEqual(parsed(old), parsed(new))
+            self.assertEqual(self.epf.ЗаписатьJSON2(value), old)
+            if simple and bsp:
+                self.assertNotIn("\n", new)  # compact platform writer actually ran
+            else:
+                self.assertEqual(new, old)
+            return parsed(new)
+
+        def query(fields):
+            cmd = {"tool": "execute_query", "params": {"query": "ВЫБРАТЬ " + fields, "include_schema": True}}
+            return self.epf.ВыполнитьКомандуНаСервере(self.epf.ПрочитатьJSON2(json.dumps(cmd, ensure_ascii=False)))
+
+        result = query("ДАТАВРЕМЯ(2024,2,29,23,59,59) КАК D, ДАТАВРЕМЯ(2024,3,1) КАК Midnight, "
+                       "-123456789012345.123456 КАК N, 0.000000001 КАК Small, ИСТИНА КАК Yes")
+        row = check(result, True)["data"][0]
+        self.assertEqual(row["D"], "2024-02-29T23:59:59")
+        self.assertEqual(row["Midnight"], "2024-03-01T00:00:00")
+        self.assertIs(row["Yes"], True)
+        self.assertEqual(row["N"], Decimal("-123456789012345.123456"))
+        self.assertEqual(row["Small"], Decimal("0.000000001"))
+        check(query("ДАТАВРЕМЯ(1,1,1) КАК D"), False)
+        # The query layer normalizes SQL NULL before the response is serialized.
+        self.assertEqual(check(query("NULL КАК EmptyField"), True)["data"][0]["EmptyField"], "")
+
+        def response(data, simple=True, **extra):
+            obj = dict(success=True, data=data, base="test", connection_id="id", **extra)
+            return check(self.epf.ПрочитатьJSON2(json.dumps(obj, ensure_ascii=False)), simple)
+
+        text = 'Ёж😀 "a"\\path\r\n\t\b\f </script> [MAIL-00001] 2024-03-01T00:00:00Z'
+        self.assertEqual(response([{"Text": text, "V": False, "N": 0}])["data"][0]["Text"], text)
+        response([], schema={"columns": []})
+        response([{"X": "first"}, {"X": {"Nested": "second"}}], False)
+        response([{"X": ["complex"]}], False)
+        response([{"X": 1}], False, other=None)
+        check(self.epf.ПрочитатьJSON2('{"success":false,"error":"test"}'), False)
+
     def test_page_classification_cache(self):
         def decode(value):
             return self.epf.ПрочитатьJSON2(json.dumps(value, ensure_ascii=False))
