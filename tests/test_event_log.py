@@ -130,6 +130,81 @@ class EventLogTest(unittest.TestCase):
             self.assertFalse(rejected["success"])
             self.assertNotIn("data", rejected)
 
+    def test_query_page_projection(self):
+        def decode(value):
+            return self.epf.ПрочитатьJSON2(json.dumps(value, ensure_ascii=False))
+
+        def encode(value):
+            return json.loads(self.epf.ЗаписатьJSON2(value))
+
+        uid = "01234567-89ab-cdef-0123-456789abcdef"
+        mail = "a@example.org"
+        columns = [{"name": "Skip", "anonymization_mode": "force_keep"},
+                   {"name": "Text", "anonymization_mode": "default"}, {"name": "Ref"}, {"name": "Id"},
+                   {"name": "KeepRef", "reference_presentation_mode": "force_keep"}]
+
+        def run(rows, schema=columns, dictionary=False, direct=True, enabled=True):
+            runtime = self.epf.СоздатьКонтекстРантайма(str(uuid.uuid4()), str(uuid.uuid4()), 1, "test")
+            runtime.НастройкиТочнойАнонимизации = decode({"Правила": [], "АгрессивныйРежим": False})
+            runtime.ПравилаRegex = decode([{"enabled": enabled, "pattern": "a@example", "category": "EMAIL"}])
+            if dictionary:
+                items = decode([{"ЗначениеНижний": "sample", "ЗначениеОриг": "Sample",
+                                 "Категория": "NAME", "Длина": 6}])
+                runtime.СловарьАнонимизации = items
+                buckets = self.db.NewObject("Соответствие")
+                buckets.Вставить("sam", items)
+                runtime.БакетИндексСловаря = buckets
+                runtime.СловарьПостроен = True
+            context = {"Результат": {"success": True, "data": rows, "schema": {"columns": schema}},
+                       "ЕстьТекстыДляRegex": False, "МаппингИндексов": [], "ТекстыJSON": "",
+                       "ВключённыеПравилаJSON": ""}
+            if direct:
+                context["ТекстыЗапросаRegex"] = []
+            ctx = decode(context)
+            self.epf.АнонимизироватьРезультатВстроенный(runtime, ctx.Результат, ctx)
+            return encode(ctx)
+
+        ref = {"ТипОбъекта": "СправочникСсылка.Example", "Представление": "ref"}
+        rows = [{"Id": uid, "Skip": mail, "Ref": ref, "Text": "Я😀 " + uid + " " + mail, "KeepRef": ref},
+                {"Text": "", "Other": mail, "Ref": {"ТипОбъекта": "ПеречислениеСсылка.X", "Представление": mail}},
+                {"Text": "[TAG-00042]", "Ref": {"ТипОбъекта": "ПланСчетовСсылка.X", "Представление": mail}}]
+        fast = run(rows)
+        old = run(rows, direct=False)
+        self.assertEqual(fast["Результат"], old["Результат"])
+        self.assertEqual(fast["Результат"]["data"], rows)
+        # JSON objects in 1C need not enumerate in Python insertion order.
+        original = json.loads(old["ТекстыJSON"])
+        self.assertCountEqual(original, [uid, "ref", rows[0]["Text"], "", mail, "[TAG-00042]"])
+        packed = bool(self.epf.СведенияОВнешнейОбработке().БезопасныйРежим)
+        self.assertEqual("ПравилаПакетаV1" in fast, packed)
+        if not packed:
+            self.assertEqual(fast["ТекстыЗапросаRegex"], original)
+        if packed:
+            retained = [(t, loc) for t, loc in zip(original, old["МаппингИндексов"])
+                        if t not in (uid, "", "[TAG-00042]")]
+            self.assertEqual(fast["МаппингИндексов"], [loc for _, loc in retained])
+            self.assertEqual(fast["ТекстыЗапросаRegex"], [t for t, _ in retained])
+            pieces = [(i, s) for i, (t, _) in enumerate(retained) for s in t.split(uid)]
+            self.assertEqual(fast["УчасткиRegex"], [s for _, s in pieces])
+            self.assertEqual([x["ИндексТекста"] for x in fast["КартаУчастковRegex"]], [i for i, _ in pieces])
+            self.assertFalse(run([{"Id": uid, "Text": "[TAG-00042]"}])["ЕстьТекстыДляRegex"])
+        self.assertFalse(run(rows, enabled=False)["ЕстьТекстыДляRegex"])
+        for data, rules, dictionary in [
+                ([{"Text": "Sample " + mail}], columns, True),
+                ([{"Text": "Sample", "Ref": ref}], [{"name": "Text", "anonymization_mode": "force_anonymize"},
+                                                    {"name": "Ref", "reference_presentation_mode": "force_anonymize"}], False)]:
+            result = run(data, rules, dictionary)
+            self.assertEqual(result["Результат"], run(data, rules, dictionary, False)["Результат"])
+            row = result["Результат"]["data"][0]
+            self.assertNotIn("Sample", row["Text"])
+            if dictionary:
+                self.assertIn(mail, row["Text"])
+                self.assertRegex(row["Text"], r"^\[NAME-\d+\] ")
+                if packed:
+                    self.assertEqual(result["УчасткиRegex"], [" " + mail])
+            else:
+                self.assertNotEqual(row["Ref"]["Представление"], "ref")
+
     def test_packed_query_masks_only_available_segments(self):
         uid = "01234567-89ab-cdef-0123-456789abcdef"
         mail = "a@example.org"
