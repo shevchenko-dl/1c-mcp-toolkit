@@ -71,6 +71,42 @@ class BspDiagnosticsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             prepare(SOURCE, SOURCE / "nested")
 
+    def test_bsp_query_log_uses_metadata_only(self):
+        prepare(SOURCE, self.dest)
+        form = (self.dest / MODULES[1]).read_text(encoding="utf-8-sig")
+        start = form.split("Функция НачатьЖурналКомандыHTTP(", 1)[1].split("КонецФункции", 1)[0]
+        self.assertIn('ЭтоСборкаДиагностикиБСП() И Команда.tool = "execute_query"', start)
+        self.assertLess(start.index("Возврат ТекущаяУниверсальнаяДата"), start.index("ПолучитьТекстКоманды"))
+        summary = form.split("Процедура ЗаписатьИтогЗапросаБСП(", 1)[1].split("КонецПроцедуры", 1)[0]
+        self.assertIn("Результат.data.Количество()", summary)
+        # Статус is a form attribute with a fixed-length string and must remain unchanged.
+        self.assertNotRegex(summary, r"\bСтатус\s*=")
+        self.assertIn("Формат(ВремяМС", summary)
+        self.assertEqual(summary.count("ДобавитьВЛог("), 1)
+        for forbidden in ("ПолучитьТекстРезультата", "ЗаписатьJSON", "Результат.error", "ОписаниеОшибки"):
+            self.assertNotIn(forbidden, summary)
+        self.assertEqual(form.count("НачалоЖурналаМС = НачатьЖурналКомандыHTTP(Команда)"), 2)
+        for channel in ("REST", "MCP"):
+            self.assertIn(f'ЗаписатьРезультатКомандыHTTP(НачалоЖурналаМС, "{channel}", Результат)', form)
+            self.assertIn(f'ЗаписатьИтогЗапросаБСП(НачалоЖурналаМС, "{channel}")', form)
+
+    def test_query_original_is_conditional_but_masking_marker_is_not(self):
+        form = (SOURCE / MODULES[1]).read_text(encoding="utf-8-sig")
+        body = form.split("Процедура ПодготовитьОригиналЗапроса(", 1)[1].split("КонецПроцедуры", 1)[0]
+        guarded, unconditional = body.split("КонецЕсли;")
+        self.assertIn("Если НЕ ЭтоСборкаДиагностикиБСП() Или ПодтверждениеАнонимизации Тогда", guarded)
+        self.assertIn('Вставить("_original_data_json", ЗаписатьJSON2(Результат.data))', guarded)
+        self.assertIn('Вставить("_original_data_anon_marker", Истина)', unconditional)
+        self.assertNotIn("ЗаписатьJSON", unconditional)
+
+    def test_sync_rest_confirms_before_cleanup(self):
+        form = (SOURCE / MODULES[1]).read_text(encoding="utf-8-sig")
+        rest = form.split('ЗаписатьРезультатКомандыHTTP(НачалоЖурналаМС, "REST", Результат)', 1)[1]
+        before_cleanup = rest.split("ОчиститьВнутренниеПоляPolicyВРезультатеExecuteQuery(", 1)[0]
+        sync = before_cleanup.split("И НЕ ИспользоватьАсинхронноеПодключениеКомпонент И ПодтверждениеАнонимизации Тогда", 1)[1]
+        check = 'ПроверитьПодтверждениеАнонимизации(Результат, ДанныеЗапроса, "", "", "rest")'
+        self.assertIn("Возврат Неопределено", sync.split(check, 1)[1].split("КонецЕсли;", 1)[0])
+
     def test_normal_build_has_no_unmasked_binding(self):
         prepare(SOURCE, self.dest)
         self.assertEqual((self.dest / MODULES[1]).read_bytes().count(SYNTHETIC), 1)
@@ -223,6 +259,8 @@ class BspHttpTest(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertIs(result["success"], True)
                 self.assertNotIn("_original_data_json", result)
+                self.assertNotIn("_original_data_anon_marker", result)
+                self.assertNotIn("_cmd_arguments_json", result)
                 self.assertEqual("@example.org" not in result["data"][0]["Email"], policy["masking"])
                 self.assertEqual("snapshot_id" in result, snapshot)
             finally:
