@@ -23,7 +23,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from mcp.server.fastmcp import FastMCP, Context
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ImageContent, TextContent
-from pydantic import Field, ValidationError, BeforeValidator
+from pydantic import Field, ValidationError, BeforeValidator, StrictBool
 
 from .command_queue import channel_command_queue
 from .config import DIAGNOSTIC_TOOLS, settings
@@ -331,6 +331,14 @@ async def _execute_1c_command(tool: str, params: Dict[str, Any], channel: str = 
                     return {'success': False, 'error': 'Для передачи данных требуется подтверждение анонимизации в клиентском режиме.'}
                 if tool != "get_bsl_syntax_help":
                     (await AnonymizerRegistry.get_async(channel)).mapper.validate_tokens(params)
+            # Never send a continuation to a legacy consumer that would rerun the query.
+            if tool == "execute_query" and params.get("snapshot"):
+                if owner.mode == "server_host" and "get_capabilities" not in owner.tools:
+                    return {"success": False, "error": "Query snapshots are unavailable"}
+                info = await _execute_bound_1c_command("get_capabilities", {}, channel, duration)
+                consumer_registry.check(owner)
+                if not info.get("success") or info["data"]["capabilities"].get("execute_query", {}).get("snapshot") is not True:
+                    return {"success": False, "error": "Query snapshots are unavailable"}
             result = await _execute_bound_1c_command(tool, params, channel, duration)
             consumer_registry.check(owner)
             return result
@@ -459,8 +467,25 @@ async def _execute_bound_1c_command(tool: str, params: Dict[str, Any], channel: 
                 return {"success": False, "error": "Invalid capabilities response", **source_metadata}
             return {**result, "data": {**data, "proxy_version": __version__}}
 
+        if tool == "execute_query" and params.get("snapshot") and result.get("success"):
+            if params.get("release_snapshot"):
+                if result.get("snapshot_released") is True:
+                    return {"success": True, "snapshot_released": True, **source_metadata}
+                return {"success": False, "error": "Snapshot release was not confirmed", **source_metadata}
+            sid = result.get("snapshot_id")
+            count = result.get("count")
+            offset = params.get("offset", 0)
+            if not (
+                isinstance(sid, str) and len(sid) == 36 and sid == params.get("snapshot_id", sid)
+                and isinstance(count, int) and 0 <= count <= 10_000
+                and _matches_query_page(result, offset, params["limit"])
+                and result["returned"] == min(params["limit"], max(0, count - offset))
+                and result["has_more"] is (result["next_offset"] < count)
+            ):
+                return {"success": False, "error": "Invalid snapshot page", **source_metadata}
+
         if (
-            tool == "execute_query" and params.get("offset")
+            tool == "execute_query" and params.get("offset") and not params.get("snapshot")
             and isinstance(result, dict) and result.get("success")
             and not _matches_query_page(result, params["offset"], params["limit"])
         ):
@@ -559,7 +584,10 @@ async def execute_query(
     params: Optional[Dict[str, Any]] = None,
     limit: Optional[int] = None,
     include_schema: Optional[bool] = None,
-    offset: QueryOffset = 0
+    offset: QueryOffset = 0,
+    snapshot: StrictBool = False,
+    snapshot_id: Optional[str] = None,
+    release_snapshot: StrictBool = False,
 ) -> Dict[str, Any]:
     """
     Execute a query in 1C query language and return the results.
@@ -577,8 +605,11 @@ async def execute_query(
                  Object references are automatically converted to actual 1C references before query execution.
         limit: Maximum number of rows to return (default: 100, max: 1000)
         include_schema: Include column type schema in response (default: False)
-        offset: Rows to skip (default: 0, max: 1000000). Each page re-runs the query.
+        offset: Rows to skip (default: 0, max: 1000000). Without snapshot each page re-runs the query.
                 Use a unique, stable sort order and unchanged data to avoid gaps or duplicates.
+        snapshot: Freeze one query execution for 60 seconds (10000 rows max). Start at offset 0.
+        snapshot_id: Use with snapshot=true and the same query, params and schema option.
+        release_snapshot: Discard the snapshot by its ID instead of fetching a page.
         
     Returns:
         Dictionary with:
@@ -624,6 +655,9 @@ async def execute_query(
             "params": params,
             "limit": limit,
             "offset": offset,
+            "snapshot": snapshot,
+            "snapshot_id": snapshot_id,
+            "release_snapshot": release_snapshot,
             "include_schema": include_schema
         }
         # Remove None values to let Pydantic apply defaults
@@ -658,13 +692,9 @@ async def execute_query(
             "error": f"Ошибка типа данных: {str(e)} / Type error: {str(e)}"
         }
     
-    result = await _execute_1c_command("execute_query", {
-        "query": validated.query,
-        "params": validated.params or {},
-        "limit": validated.limit,
-        "offset": validated.offset,
-        "include_schema": validated.include_schema
-    }, channel=channel)
+    args = validated.model_dump(exclude_none=True)
+    args.setdefault("params", {})
+    result = await _execute_1c_command("execute_query", args, channel=channel)
     
     return result
 
