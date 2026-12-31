@@ -20,10 +20,17 @@ logger = logging.getLogger(__name__)
 ResponseFormat = Literal["json", "toon"]
 
 
+DIAGNOSTIC_TOOLS = frozenset({"get_metadata", "execute_query", "get_event_log"})
+
+
 class Settings:
     """Configuration settings loaded from environment variables."""
 
     def __init__(self):
+        profile = os.getenv("TOOL_PROFILE", "default").strip().lower()
+        if profile not in ("default", "diagnostics"):
+            raise ValueError("TOOL_PROFILE must be default or diagnostics")
+        self.diagnostics_only = profile == "diagnostics"
         # HTTP port (Requirement 5.2)
         self.port: int = int(os.getenv("PORT", "6003"))
         # Timeout for waiting 1C response (Requirement 5.5)
@@ -49,7 +56,7 @@ class Settings:
         ).lower() in ("true", "1", "yes")
 
         # --- Anonymization ---
-        self.deanonymization_api_enabled: bool = os.getenv(
+        self.deanonymization_api_enabled: bool = not self.diagnostics_only and os.getenv(
             "DEANONYMIZATION_API_ENABLED", "false"
         ).lower() in ("true", "1", "yes")
         self.anonymization_enabled: bool = os.getenv(
