@@ -44,6 +44,7 @@ from .mcp_request_ids import McpRequestIdMiddleware
 from .query_encoding_middleware import QueryEncodingMiddleware
 from .channel_sse_transport import ChannelAwareSseTransport
 from .rest_api import (
+    get_capabilities_handler,
     execute_query_handler,
     execute_code_handler,
     get_metadata_handler,
@@ -616,6 +617,7 @@ routes = [
     Route("/health", health_check, methods=["GET"]),
     # REST API routes
     Route("/api/deanonymize", deanonymize_handler, methods=["GET", "POST"]),
+    Route("/api/get_capabilities", get_capabilities_handler, methods=["POST"]),
     Route("/api/execute_query", execute_query_handler, methods=["POST"]),
     Route("/api/execute_code", execute_code_handler, methods=["POST"]),
     Route("/api/get_metadata", get_metadata_handler, methods=["GET", "POST"]),

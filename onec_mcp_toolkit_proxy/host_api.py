@@ -31,6 +31,8 @@ async def register_host(request):
         tools = body.get('tools')
         if not isinstance(tools, list) or any(not isinstance(t, str) or t not in HOST_TOOLS for t in tools):
             raise ValueError('Invalid server-host capabilities')
+        if body.get('supports_get_capabilities') is True:
+            tools = [*tools, 'get_capabilities']
         anon_confirm = body.get('anon_confirm', False)
         if type(anon_confirm) is not bool:
             raise ValueError('Invalid confirmation policy')

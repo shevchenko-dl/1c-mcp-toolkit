@@ -327,7 +327,7 @@ async def _execute_1c_command(tool: str, params: Dict[str, Any], channel: str = 
                     return {'success': False, 'error': 'execute_code с execution_context="client" недоступен: обработка работает на сервере 1С. Поддерживается только execution_context="server".'}
                 if tool not in owner.tools:
                     return {'success': False, 'error': f'Инструмент {tool} недоступен в текущем серверном подключении.'}
-                if owner.anon_confirm and tool not in ('get_metadata', 'get_link_of_object', 'get_bsl_syntax_help'):
+                if owner.anon_confirm and tool not in ('get_metadata', 'get_link_of_object', 'get_bsl_syntax_help', 'get_capabilities'):
                     return {'success': False, 'error': 'Для передачи данных требуется подтверждение анонимизации в клиентском режиме.'}
                 if tool != "get_bsl_syntax_help":
                     (await AnonymizerRegistry.get_async(channel)).mapper.validate_tokens(params)
@@ -450,6 +450,15 @@ async def _execute_bound_1c_command(tool: str, params: Dict[str, Any], channel: 
         if isinstance(result, dict):
             source_metadata = {key: result[key] for key in ("base", "connection_id") if key in result}
 
+        if tool == "get_capabilities":
+            from . import __version__
+            if not result.get("success"):
+                return result
+            data = result.get("data")
+            if not isinstance(data, dict) or not isinstance(data.get("capabilities"), dict):
+                return {"success": False, "error": "Invalid capabilities response", **source_metadata}
+            return {**result, "data": {**data, "proxy_version": __version__}}
+
         if (
             tool == "execute_query" and params.get("offset")
             and isinstance(result, dict) and result.get("success")
@@ -532,6 +541,15 @@ def _get_channel_from_context(ctx: Context) -> str:
     except Exception:
         pass
     return channel
+
+
+@mcp.tool()
+async def get_capabilities(ctx: Context) -> Dict[str, Any]:
+    """Get connected 1C processing and proxy versions and supported features.
+
+    Check feature flags rather than comparing version strings. Permissions still apply.
+    """
+    return await _execute_1c_command("get_capabilities", {}, _get_channel_from_context(ctx))
 
 
 @mcp.tool()

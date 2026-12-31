@@ -503,6 +503,19 @@ def _parse_csv_or_repeated_query_param(request: Request, name: str) -> Optional[
 
 # Placeholder handlers - will be implemented in subsequent tasks
 
+async def get_capabilities_handler(request: Request) -> JSONResponse:
+    """Return the connected processing's capabilities, extended by this proxy."""
+    error = _check_content_type(request)
+    if error:
+        return error
+    body, error = await _parse_json_body_with_encoding_detection(request)
+    if error:
+        return error
+    if body != {}:
+        return JSONResponse({"success": False, "error": "Expected an empty object"}, status_code=422)
+    return JSONResponse(await _execute_1c_command("get_capabilities", {}, _get_channel(request)))
+
+
 async def execute_query_handler(request: Request) -> JSONResponse:
     """
     POST /api/execute_query - Execute 1C query language query.
