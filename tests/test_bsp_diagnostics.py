@@ -1,4 +1,6 @@
 import base64
+import shutil
+from functools import partial
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.client
@@ -10,7 +12,7 @@ import tempfile
 import time
 import unittest
 
-from scripts.prepare_bsp_diagnostics import ENABLED, MARKER, MODULES, SOURCE, SYNTHETIC, prepare
+from scripts.prepare_bsp_diagnostics import ENABLED, MARKER, MODULES, SOURCE, SYNTHETIC, PIN, TEMPLATES, prepare, template
 
 
 PROTOCOL = "2025-06-18"
@@ -57,22 +59,35 @@ class BspDiagnosticsTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dest = Path(tmp.name) / "diagnostics"
 
+        self.source = Path(tmp.name) / "assembled"
+        shutil.copytree(SOURCE, self.source)
+        self.expected = {}
+        for name in TEMPLATES:
+            path = template(self.source, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(name.encode())
+            self.expected[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        form = self.source / MODULES[1]
+        digest = base64.b64encode(bytes.fromhex(self.expected["MCPHttpTransport"]))
+        form.write_bytes(form.read_bytes().replace(PIN, digest))
+        self.prepare = partial(prepare, expected=self.expected)
+
     def test_build_only_switches_both_markers(self):
-        xml = prepare(SOURCE, self.dest)
+        xml = self.prepare(self.source, self.dest)
         self.assertTrue(xml.is_file())
         for relative in MODULES:
-            original = (SOURCE / relative).read_bytes()
+            original = (self.source / relative).read_bytes()
             changed = (self.dest / relative).read_bytes()
             self.assertEqual(original.count(MARKER), 1)
             self.assertEqual(changed.count(ENABLED), 1)
             self.assertEqual(changed.replace(ENABLED, MARKER), original)
         with self.assertRaises(ValueError):
-            prepare(SOURCE, self.dest)
+            self.prepare(self.source, self.dest)
         with self.assertRaises(ValueError):
-            prepare(SOURCE, SOURCE / "nested")
+            self.prepare(self.source, self.source / "nested")
 
     def test_bsp_query_log_uses_metadata_only(self):
-        prepare(SOURCE, self.dest)
+        self.prepare(self.source, self.dest)
         form = (self.dest / MODULES[1]).read_text(encoding="utf-8-sig")
         start = form.split("Функция НачатьЖурналКомандыHTTP(", 1)[1].split("КонецФункции", 1)[0]
         self.assertIn('ЭтоСборкаДиагностикиБСП() И Команда.tool = "execute_query"', start)
@@ -91,7 +106,7 @@ class BspDiagnosticsTest(unittest.TestCase):
             self.assertIn(f'ЗаписатьИтогЗапросаБСП(НачалоЖурналаМС, "{channel}")', form)
 
     def test_query_original_is_conditional_but_masking_marker_is_not(self):
-        form = (SOURCE / MODULES[1]).read_text(encoding="utf-8-sig")
+        form = (self.source / MODULES[1]).read_text(encoding="utf-8-sig")
         body = form.split("Процедура ПодготовитьОригиналЗапроса(", 1)[1].split("КонецПроцедуры", 1)[0]
         guarded, unconditional = body.split("КонецЕсли;")
         self.assertIn("Если НЕ ЭтоСборкаДиагностикиБСП() Или ПодтверждениеАнонимизации Тогда", guarded)
@@ -100,7 +115,7 @@ class BspDiagnosticsTest(unittest.TestCase):
         self.assertNotIn("ЗаписатьJSON", unconditional)
 
     def test_sync_rest_confirms_before_cleanup(self):
-        form = (SOURCE / MODULES[1]).read_text(encoding="utf-8-sig")
+        form = (self.source / MODULES[1]).read_text(encoding="utf-8-sig")
         rest = form.split('ЗаписатьРезультатКомандыHTTP(НачалоЖурналаМС, "REST", Результат)', 1)[1]
         before_cleanup = rest.split("ОчиститьВнутренниеПоляPolicyВРезультатеExecuteQuery(", 1)[0]
         sync = before_cleanup.split("И НЕ ИспользоватьАсинхронноеПодключениеКомпонент И ПодтверждениеАнонимизации Тогда", 1)[1]
@@ -108,26 +123,26 @@ class BspDiagnosticsTest(unittest.TestCase):
         self.assertIn("Возврат Неопределено", sync.split(check, 1)[1].split("КонецЕсли;", 1)[0])
 
     def test_packed_native_template(self):
-        from scripts.prepare_bsp_diagnostics import PACKED_SHA256, REGEX_TEMPLATE
-        from unittest.mock import patch
-
-        binary = (SOURCE / REGEX_TEMPLATE).read_bytes()
-        with patch("scripts.prepare_bsp_diagnostics.PACKED_SHA256", "0" * 64):
-            with self.assertRaises(ValueError):
-                prepare(SOURCE, self.dest)
-        self.assertFalse(self.dest.exists())
-        prepare(SOURCE, self.dest)
-        self.assertEqual(hashlib.sha256((self.dest / REGEX_TEMPLATE).read_bytes()).hexdigest(), PACKED_SHA256)
-        self.assertEqual((SOURCE / REGEX_TEMPLATE).read_bytes(), binary)
+        for name in TEMPLATES:
+            path = template(self.source, name)
+            original = path.read_bytes()
+            path.write_bytes(original + b"bad")
+            with self.assertRaisesRegex(ValueError, name):
+                self.prepare(self.source, self.dest)
+            self.assertFalse(self.dest.exists())
+            path.write_bytes(original)
+        self.prepare(self.source, self.dest)
+        for name in TEMPLATES:
+            self.assertEqual(template(self.dest, name).read_bytes(), template(self.source, name).read_bytes())
 
     def test_normal_build_has_no_unmasked_binding(self):
-        prepare(SOURCE, self.dest)
+        self.prepare(self.source, self.dest)
         self.assertEqual((self.dest / MODULES[1]).read_bytes().count(SYNTHETIC), 1)
 
     def test_invalid_synthetic_database_never_published(self):
         for db in (self.dest.parent / "missing", self.dest.parent):
             with self.subTest(path=db), self.assertRaises((ValueError, FileNotFoundError)):
-                prepare(SOURCE, self.dest, synthetic_ib=db)
+                self.prepare(self.source, self.dest, synthetic_ib=db)
             self.assertFalse(self.dest.exists())
 
     @unittest.skipUnless(os.name == "nt", "Windows file IB binding")
@@ -135,12 +150,12 @@ class BspDiagnosticsTest(unittest.TestCase):
         db = self.dest.parent / "synthetic lab"
         db.mkdir()
         (db / "1Cv8.1CD").touch()
-        prepare(SOURCE, self.dest, synthetic_ib=db)
+        self.prepare(self.source, self.dest, synthetic_ib=db)
         form = (self.dest / MODULES[1]).read_bytes()
         binding = f'Возврат "{db.resolve()}"; // BSP_SYNTHETIC_IB'.encode()
         self.assertEqual(form.count(binding), 1)
         self.assertEqual(form.replace(binding, SYNTHETIC).replace(ENABLED, MARKER),
-                         (SOURCE / MODULES[1]).read_bytes())
+                         (self.source / MODULES[1]).read_bytes())
 
     def test_synthetic_marker_is_required_even_for_normal_builds(self):
         fixture = self.dest.parent / "fixture"
@@ -152,7 +167,7 @@ class BspDiagnosticsTest(unittest.TestCase):
         for bad in (b"", SYNTHETIC * 2):
             (fixture / MODULES[1]).write_bytes(MARKER + bad)
             with self.assertRaises(ValueError):
-                prepare(fixture, self.dest)
+                self.prepare(fixture, self.dest)
             self.assertFalse(self.dest.exists())
 
     def test_incomplete_or_ambiguous_pair_never_published(self):
@@ -165,7 +180,7 @@ class BspDiagnosticsTest(unittest.TestCase):
         for bad in (b"", ENABLED, MARKER * 2, MARKER + ENABLED):
             (fixture / MODULES[1]).write_bytes(bad)
             with self.assertRaises(ValueError):
-                prepare(fixture, self.dest)
+                self.prepare(fixture, self.dest)
             self.assertFalse(self.dest.exists())
 
     def test_initialize_then_multiline_list(self):
@@ -185,9 +200,9 @@ class BspDiagnosticsTest(unittest.TestCase):
             list_tools(Mock(return_value=(200, {}, init)))
 
     def test_transport_pin(self):
-        transport = SOURCE / "MCPToolkit/Templates/MCPHttpTransport/Ext/Template.bin"
+        transport = self.source / "MCPToolkit/Templates/MCPHttpTransport/Ext/Template.bin"
         digest = hashlib.sha256(transport.read_bytes()).digest()
-        self.assertIn(base64.b64encode(digest), (SOURCE / MODULES[1]).read_bytes())
+        self.assertIn(base64.b64encode(digest), (self.source / MODULES[1]).read_bytes())
 
 
 @unittest.skipUnless(os.getenv("MCP_TEST_BSP_PORT"), "requires a dedicated diagnostics EPF")

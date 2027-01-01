@@ -18,7 +18,7 @@ BOOL APIENTRY DllMain(HMODULE /*hModule*/, DWORD ul_reason_for_call, LPVOID /*lp
 
 static const WCHAR_T kClassName[] =
 #ifdef _WINDOWS
-    L"SyntaxHelpReader";
+    u"SyntaxHelpReader";
 #else
     { 'S','y','n','t','a','x','H','e','l','p','R','e','a','d','e','r', 0 };
 #endif

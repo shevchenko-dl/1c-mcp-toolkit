@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(ScreenCapture LANGUAGES CXX C)
+include("${CMAKE_CURRENT_LIST_DIR}/../OnecSdk.cmake")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,9 +13,15 @@ endif()
 
 include(FetchContent)
 
+if(TOOLKIT_DEPS_DIR)
+    set(archive "${TOOLKIT_DEPS_DIR}/miniz-3.1.1.zip")
+else()
+    set(archive "https://github.com/richgel999/miniz/releases/download/3.1.1/miniz-3.1.1.zip")
+endif()
 FetchContent_Declare(
     miniz
-    URL https://github.com/richgel999/miniz/releases/download/3.1.1/miniz-3.1.1.zip
+    URL "${archive}"
+    TLS_VERIFY ON
     URL_HASH SHA256=cb28402bb2af93bdc331b60d16807e89727d1712a2d0a7ba0cac79a3e406fe40
 )
 FetchContent_MakeAvailable(miniz)

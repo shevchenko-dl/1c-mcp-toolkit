@@ -16,13 +16,13 @@
 Для рабочих данных создавайте штатную диагностическую сборку.
 
 ```powershell
-python scripts/prepare_bsp_diagnostics.py ../bsp-diagnostics
+python scripts/prepare_bsp_diagnostics.py --source ../out/classic --manifest ../out/templates.json ../bsp-diagnostics
 ```
 
 Эта сборка отклоняет `fast` и все варианты `raw`. Для исследования производительности создайте **отдельную файловую ИБ с синтетическими данными** и отдельное дерево сборки. Только после проверки содержимого укажите каталог этой ИБ.
 
 ```powershell
-python scripts/prepare_bsp_diagnostics.py ../bsp-lab --synthetic-ib D:\Lab\Synthetic
+python scripts/prepare_bsp_diagnostics.py --source ../out/classic --manifest ../out/templates.json ../bsp-lab --synthetic-ib D:\Lab\Synthetic
 ```
 
 Соберите EPF из полученного XML по [инструкции БСП](../IMPROVEMENTS.md). При запуске режима без маскирования форма на сервере сверяет строку соединения с конкретным каталогом. Остальные базы и клиент-серверные подключения не подходят. Не публикуйте лабораторные XML или EPF. В них сохранён локальный путь. Привязка к каталогу не проверяет содержимое ИБ и не защищает от подмены её файла. Не используйте этот каталог повторно для рабочих данных. Оставляйте авторизацию и привязку к loopback включёнными.

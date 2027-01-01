@@ -18,7 +18,7 @@ BOOL APIENTRY DllMain(HMODULE /*hModule*/, DWORD ul_reason_for_call, LPVOID /*lp
 
 static const WCHAR_T kClassName[] =
 #ifdef _WINDOWS
-    L"ToonConverter";
+    u"ToonConverter";
 #else
     { 'T','o','o','n','C','o','n','v','e','r','t','e','r', 0 };
 #endif

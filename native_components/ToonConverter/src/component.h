@@ -44,6 +44,7 @@ public:
 
     // LocaleBase
     void ADDIN_API SetLocale(const WCHAR_T* /*loc*/) override {}
+    void ADDIN_API SetUserInterfaceLanguageCode(const WCHAR_T* code) override { SetLocale(code); }
 
 private:
     enum Methods {

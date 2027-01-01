@@ -18,7 +18,7 @@ BOOL APIENTRY DllMain(HMODULE /*hModule*/, DWORD ul_reason_for_call, LPVOID /*lp
 
 static const WCHAR_T kClassName[] =
 #ifdef _WINDOWS
-    L"ScreenCapture";
+    u"ScreenCapture";
 #else
     { 'S','c','r','e','e','n','C','a','p','t','u','r','e', 0 };
 #endif

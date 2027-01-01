@@ -19,7 +19,7 @@ BOOL APIENTRY DllMain(HMODULE /*hModule*/, DWORD ul_reason_for_call, LPVOID /*lp
 // Class name registered in 1C
 static const WCHAR_T kClassName[] =
 #ifdef _WINDOWS
-    L"MCPHttpTransport";
+    u"MCPHttpTransport";
 #else
     { 'M','C','P','H','t','t','p','T','r','a','n','s','p','o','r','t', 0 };
 #endif

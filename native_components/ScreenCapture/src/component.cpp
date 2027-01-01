@@ -22,7 +22,7 @@ static constexpr int kHighlightRectsMax = 20;
 static std::wstring NativeToWide(const WCHAR_T* source, size_t length) {
     if (!source) return {};
 #ifdef _WINDOWS
-    return std::wstring(source, length);
+    return std::wstring(source, source + length);
 #else
     std::wstring result;
     result.reserve(length);
@@ -585,7 +585,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int scale, bool showGrid, std::st
     // ---- Step 2: screen DC ----
     HDC hScreenDC = GetDC(nullptr);
     if (!hScreenDC) {
-        addin_base_->AddError(1, L"ScreenCapture", L"GetDC failed", 0);
+        addin_base_->AddError(1, u"ScreenCapture", u"GetDC failed", 0);
         return false;
     }
 
@@ -593,7 +593,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int scale, bool showGrid, std::st
     HDC hdcSrc = CreateCompatibleDC(hScreenDC);
     if (!hdcSrc) {
         ReleaseDC(nullptr, hScreenDC);
-        addin_base_->AddError(1, L"ScreenCapture", L"CreateCompatibleDC failed", 0);
+        addin_base_->AddError(1, u"ScreenCapture", u"CreateCompatibleDC failed", 0);
         return false;
     }
 
@@ -602,7 +602,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int scale, bool showGrid, std::st
     if (!hbmpSrc) {
         DeleteDC(hdcSrc);
         ReleaseDC(nullptr, hScreenDC);
-        addin_base_->AddError(1, L"ScreenCapture", L"CreateCompatibleBitmap failed", 0);
+        addin_base_->AddError(1, u"ScreenCapture", u"CreateCompatibleBitmap failed", 0);
         return false;
     }
 
@@ -613,7 +613,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int scale, bool showGrid, std::st
         DeleteObject(hbmpSrc);
         DeleteDC(hdcSrc);
         ReleaseDC(nullptr, hScreenDC);
-        addin_base_->AddError(1, L"ScreenCapture", L"SelectObject(src) failed", 0);
+        addin_base_->AddError(1, u"ScreenCapture", u"SelectObject(src) failed", 0);
         return false;
     }
 
@@ -693,7 +693,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int scale, bool showGrid, std::st
             DeleteObject(hbmpSrc);
             DeleteDC(hdcSrc);
             ReleaseDC(nullptr, hScreenDC);
-            addin_base_->AddError(1, L"ScreenCapture", L"GDI crop setup failed", 0);
+            addin_base_->AddError(1, u"ScreenCapture", u"GDI crop setup failed", 0);
             return false;
         }
 
@@ -701,7 +701,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int scale, bool showGrid, std::st
             SelectObject(hdcCrop, oldCrop); DeleteObject(hbmpCrop); DeleteDC(hdcCrop);
             SelectObject(hdcSrc, oldSrc);  DeleteObject(hbmpSrc);  DeleteDC(hdcSrc);
             ReleaseDC(nullptr, hScreenDC);
-            addin_base_->AddError(1, L"ScreenCapture", L"BitBlt(crop) failed", 0);
+            addin_base_->AddError(1, u"ScreenCapture", u"BitBlt(crop) failed", 0);
             return false;
         }
 
@@ -814,7 +814,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int scale, bool showGrid, std::st
             DeleteObject(hbmpSrc);
             DeleteDC(hdcSrc);
             ReleaseDC(nullptr, hScreenDC);
-            addin_base_->AddError(1, L"ScreenCapture", L"CreateCompatibleDC(dst) failed", 0);
+            addin_base_->AddError(1, u"ScreenCapture", u"CreateCompatibleDC(dst) failed", 0);
             return false;
         }
 
@@ -825,7 +825,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int scale, bool showGrid, std::st
             DeleteDC(hdcSrc);
             DeleteDC(hdcDst);
             ReleaseDC(nullptr, hScreenDC);
-            addin_base_->AddError(1, L"ScreenCapture", L"CreateCompatibleBitmap(dst) failed", 0);
+            addin_base_->AddError(1, u"ScreenCapture", u"CreateCompatibleBitmap(dst) failed", 0);
             return false;
         }
 
@@ -838,7 +838,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int scale, bool showGrid, std::st
             DeleteObject(hbmpDst);
             DeleteDC(hdcDst);
             ReleaseDC(nullptr, hScreenDC);
-            addin_base_->AddError(1, L"ScreenCapture", L"SelectObject(dst) failed", 0);
+            addin_base_->AddError(1, u"ScreenCapture", u"SelectObject(dst) failed", 0);
             return false;
         }
 
@@ -851,7 +851,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int scale, bool showGrid, std::st
             DeleteObject(hbmpDst);
             DeleteDC(hdcDst);
             ReleaseDC(nullptr, hScreenDC);
-            addin_base_->AddError(1, L"ScreenCapture", L"StretchBlt failed", 0);
+            addin_base_->AddError(1, u"ScreenCapture", u"StretchBlt failed", 0);
             return false;
         }
 
@@ -933,7 +933,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int scale, bool showGrid, std::st
         DeleteObject(hbmpFinal);
         DeleteDC(hdcFinal);
         ReleaseDC(nullptr, hScreenDC);
-        addin_base_->AddError(1, L"ScreenCapture", L"GetDIBits failed", 0);
+        addin_base_->AddError(1, u"ScreenCapture", u"GetDIBits failed", 0);
         return false;
     }
 
@@ -953,7 +953,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int scale, bool showGrid, std::st
     void* pngBuf = tdefl_write_image_to_png_file_in_memory(
         pixels.data(), sw, sh, 4, &pngLen);
     if (!pngBuf) {
-        addin_base_->AddError(1, L"ScreenCapture", L"PNG encoding failed", 0);
+        addin_base_->AddError(1, u"ScreenCapture", u"PNG encoding failed", 0);
         return false;
     }
 
@@ -1150,7 +1150,7 @@ bool ScreenCaptureComponent::CaptureMainWindow(int /*scale*/, bool /*showGrid*/,
                                                 int /*regionW*/, int /*regionH*/,
                                                 const std::string& /*highlightRects*/) {
     outB64.clear();
-    addin_base_->AddError(1, L"ScreenCapture", L"Not supported on this platform", 0);
+    addin_base_->AddError(1, u"ScreenCapture", u"Not supported on this platform", 0);
     return false;
 }
 
@@ -1186,7 +1186,7 @@ std::string ScreenCaptureComponent::GetStringFromVariant(const tVariant* var) {
     if (!var) return "";
     if (TV_VT(var) == VTYPE_PWSTR && var->pwstrVal) {
 #ifdef _WINDOWS
-        std::wstring ws(var->pwstrVal, var->wstrLen);
+        std::wstring ws(var->pwstrVal, var->pwstrVal + var->wstrLen);
         return WstrToUtf8(ws);
 #else
         std::wstring ws = NativeToWide(var->pwstrVal, var->wstrLen);

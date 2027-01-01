@@ -15,11 +15,7 @@ namespace regex_helper {
 class RegexHelperComponent : public IComponentBase {
 public:
     RegexHelperComponent() = default;
-#ifdef REGEXHELPER_GNU_WIN64
-    ~RegexHelperComponent();
-#else
     ~RegexHelperComponent() override;
-#endif
 
     // IInitDoneBase
     bool ADDIN_API Init(void* disp) override;
@@ -52,6 +48,7 @@ public:
 
     // LocaleBase
     void ADDIN_API SetLocale(const WCHAR_T* /*loc*/) override {}
+    void ADDIN_API SetUserInterfaceLanguageCode(const WCHAR_T* code) override { SetLocale(code); }
 
 private:
     enum Methods {

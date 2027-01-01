@@ -19,7 +19,7 @@ BOOL APIENTRY DllMain(HMODULE, DWORD ul_reason_for_call, LPVOID) {
 
 static const WCHAR_T kClassName[] =
 #ifdef _WINDOWS
-    L"QueryLineageAnalyzer";
+    u"QueryLineageAnalyzer";
 #else
     { 'Q','u','e','r','y','L','i','n','e','a','g','e','A','n','a','l','y','z','e','r', 0 };
 #endif

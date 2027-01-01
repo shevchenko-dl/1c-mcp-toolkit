@@ -1,6 +1,8 @@
 """Prepare a separate BSP diagnostics source tree for Designer. No EPF is overwritten."""
 import argparse
+import base64
 import hashlib
+import json
 import shutil
 import tempfile
 from pathlib import Path
@@ -14,9 +16,28 @@ MARKER = "Возврат Ложь; // BSP_DIAGNOSTICS_BUILD".encode()
 ENABLED = "Возврат Истина; // BSP_DIAGNOSTICS_BUILD".encode()
 
 
-PACKED_DLL = SOURCE.parents[1] / "native_components/RegexHelper/win64/RegexHelper.bin"
-PACKED_SHA256 = "f1445687e8769e8cea5ac9796c3845fd9352d505ec2056b58450f0d75448753d"
-REGEX_TEMPLATE = "MCPToolkit/Templates/RegexHelper/Ext/Template.bin"
+NATIVE = ("MCPHttpTransport", "QueryLineageAnalyzer", "RegexHelper", "ScreenCapture",
+          "SyntaxHelpReader", "ToonConverter")
+TEMPLATES = (*NATIVE, "MCPToolkitLauncher")
+PIN = b"@@MCP_HTTP_SHA256_BASE64@@"
+
+
+def template(tree, name):
+    return tree / "MCPToolkit/Templates" / name / "Ext/Template.bin"
+
+
+def verify(tree, expected):
+    if set(expected) != set(TEMPLATES):
+        raise ValueError("Incomplete artifact manifest")
+    for name in TEMPLATES:
+        path = template(tree, name)
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected[name]:
+            raise ValueError(f"Unexpected or missing template: {name}")
+    pin = base64.b64encode(bytes.fromhex(expected["MCPHttpTransport"]))
+    if (tree / MODULES[1]).read_bytes().count(b'"' + pin + b'"') != 1:
+        raise ValueError("Transport pin mismatch")
+
+
 SYNTHETIC = 'Возврат ""; // BSP_SYNTHETIC_IB'.encode()
 
 
@@ -29,7 +50,7 @@ def synthetic_binding(directory: Path) -> bytes:
     return f'Возврат "{path}"; // BSP_SYNTHETIC_IB'.encode()
 
 
-def prepare(source: Path, destination: Path, *, synthetic_ib: Path = None) -> Path:
+def prepare(source: Path, destination: Path, *, expected: dict, synthetic_ib: Path = None) -> Path:
     source, destination = source.resolve(), destination.resolve()
     if destination.exists() or source in destination.parents:
         raise ValueError("Use a new directory outside the source tree")
@@ -51,22 +72,18 @@ def prepare(source: Path, destination: Path, *, synthetic_ib: Path = None) -> Pa
             form.write_bytes(data.replace(SYNTHETIC, synthetic_binding(synthetic_ib)))
         if not (stage / "MCPToolkit.xml").is_file():
             raise ValueError("Missing MCPToolkit.xml")
-        # Match the BSP code to the tested Win64 NativeAPI implementation.
-        component = PACKED_DLL.read_bytes()
-        if hashlib.sha256(component).hexdigest() != PACKED_SHA256:
-            raise ValueError("Unexpected BSP RegexHelper binary")
-        template = stage / REGEX_TEMPLATE
-        if not template.is_file():
-            raise ValueError("Missing RegexHelper template")
-        template.write_bytes(component)
+        verify(stage, expected)
         stage.rename(destination)
     return destination / "MCPToolkit.xml"
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, required=True, help="Assembled classic source tree")
+    parser.add_argument("--manifest", type=Path, required=True, help="Trusted template SHA-256 JSON")
     parser.add_argument("destination", type=Path)
     parser.add_argument("--synthetic-ib", type=Path,
                         help="Allow explicit unmasked sessions ONLY for this synthetic file IB")
     args = parser.parse_args()
-    print(prepare(SOURCE, args.destination, synthetic_ib=args.synthetic_ib))
+    expected = json.loads(args.manifest.read_text("utf-8"))
+    print(prepare(args.source, args.destination, expected=expected, synthetic_ib=args.synthetic_ib))

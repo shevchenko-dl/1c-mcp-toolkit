@@ -92,3 +92,22 @@ dist/
 # IDE
 *.sublime-project
 *.sublime-workspace
+
+# External SDK and locally assembled products
+/native_components/*/include/*.h
+/native_components/*/build*/
+/build/
+*.epf
+*.dll
+*.obj
+*.1CD
+/VNCOMPS*/
+**/VNCOMPS.zip
+/native_components/RegexHelper/win64/RegexHelper.bin
+/1c/MCPToolkit/MCPToolkit/Templates/MCPHttpTransport/Ext/Template.bin
+/1c/MCPToolkit/MCPToolkit/Templates/QueryLineageAnalyzer/Ext/Template.bin
+/1c/MCPToolkit/MCPToolkit/Templates/RegexHelper/Ext/Template.bin
+/1c/MCPToolkit/MCPToolkit/Templates/ScreenCapture/Ext/Template.bin
+/1c/MCPToolkit/MCPToolkit/Templates/SyntaxHelpReader/Ext/Template.bin
+/1c/MCPToolkit/MCPToolkit/Templates/ToonConverter/Ext/Template.bin
+/1c/MCPToolkit/MCPToolkit/Templates/MCPToolkitLauncher/Ext/Template.bin

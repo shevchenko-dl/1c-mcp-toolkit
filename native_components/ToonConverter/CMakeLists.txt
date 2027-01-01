@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(ToonConverter LANGUAGES CXX C)
+include("${CMAKE_CURRENT_LIST_DIR}/../OnecSdk.cmake")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,7 +44,7 @@ if(WIN32)
 endif()
 if(MSVC)
     set_target_properties(ToonConverter PROPERTIES
-        LINK_FLAGS "/DEF:${CMAKE_CURRENT_SOURCE_DIR}/src/ToonConverter.def")
+        LINK_FLAGS "/DEF:\"${CMAKE_CURRENT_SOURCE_DIR}/src/ToonConverter.def\"")
     target_compile_options(ToonConverter PRIVATE /W3 /utf-8 /EHsc)
 else()
     target_compile_options(ToonConverter PRIVATE -Wall -Wextra -fexceptions)

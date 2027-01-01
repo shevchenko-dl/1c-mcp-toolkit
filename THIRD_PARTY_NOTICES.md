@@ -27,10 +27,8 @@
 | --- | --- | --- |
 | [cpp-httplib v0.18.3](https://github.com/yhirose/cpp-httplib/blob/v0.18.3/LICENSE) · yhirose | [MCPHttpTransport](native_components/MCPHttpTransport/CMakeLists.txt) загружает заголовок при его отсутствии и исправляет обработку ошибки отправки HTTP-заголовков | [MIT](LICENSES/cpp-httplib.txt) |
 | [miniz 3.1.1](https://github.com/richgel999/miniz/blob/3.1.1/LICENSE) | [ScreenCapture](native_components/ScreenCapture/CMakeLists.txt) и [SyntaxHelpReader](native_components/SyntaxHelpReader/CMakeLists.txt) загружают архив для сборки | [MIT](LICENSES/miniz.txt) |
-| [PCRE2 10.46](https://github.com/PCRE2Project/pcre2/blob/pcre2-10.46/LICENCE.md) и Zig 0.13.0 | [RegexHelper, Windows x64](native_components/RegexHelper/build_zig_win64.py). Сохранить все разделы, в том числе исключение PCRE2, уведомления MinGW, libc++, libc++abi и libunwind | [Полный комплект для этой сборки](native_components/RegexHelper/win64/THIRD_PARTY_NOTICES.txt) |
+| [PCRE2 10.46](https://github.com/PCRE2Project/pcre2/blob/pcre2-10.46/LICENCE.md) | [RegexHelper, Windows x64](native_components/RegexHelper/win64/README.md). Для MSVC применяется раздел PCRE2, включая исключение. Уведомления Zig сохранены для исторической сборки | [Полный комплект для этой сборки](native_components/RegexHelper/win64/THIRD_PARTY_NOTICES.txt) |
 
-## Что проверить до выпуска
+## Условия сборки
 
-- В каталогах `native_components/*/include` шести компонент присутствуют заголовки Native API 1С. Условия их копирования, изменения и публичного распространения требуют отдельного подтверждения по исходной поставке. [Скрипт RegexHelper](native_components/RegexHelper/build_zig_win64.py#L19) изменяет временные копии ComponentBase.h и IMemoryManager.h. Настоящий перечень не устанавливает лицензию на эти файлы.
-- Сопоставить каждую выпускаемую EPF и вложенную библиотеку с исходниками, версиями зависимостей и сценариями сборки. Обеспечить доступ к соответствующим исходникам. В комплект уведомлений включить LICENSE, этот файл, каталог LICENSES и указанные выше уведомления RegexHelper при поставке его сборки Windows x64.
-- Каталог build содержит унаследованные EPF. Их фактический состав, другие платформы и готовые образы по [Dockerfile](Dockerfile), включая пакеты ОС, Python и модель, требуют проверки по конкретным артефактам.
+[Инструкция для Windows](docs/build-windows.md) предусматривает получение SDK 1С отдельно. Заголовки SDK и готовые EPF исключены из этой редакции. Условия распространения бинарников требуют отдельной проверки. Сохраняйте лицензии, авторство и соответствующие исходники. При передаче образа отдельно проверьте пакеты ОС, Python и модель.

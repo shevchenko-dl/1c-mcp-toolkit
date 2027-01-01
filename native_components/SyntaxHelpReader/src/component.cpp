@@ -275,7 +275,7 @@ std::string SyntaxHelpReaderComponent::GetStringFromVariant(const tVariant* var)
     if (!var) return "";
     if (TV_VT(var) == VTYPE_PWSTR && var->pwstrVal) {
 #ifdef _WINDOWS
-        std::wstring ws(var->pwstrVal, var->wstrLen);
+        std::wstring ws(var->pwstrVal, var->pwstrVal + var->wstrLen);
         return WstrToUtf8(ws);
 #else
         std::wstring ws;
@@ -386,7 +386,7 @@ std::wstring SyntaxHelpReaderComponent::Utf8ToWstr(const std::string& s) {
 std::wstring SyntaxHelpReaderComponent::WcharTToWstr(const WCHAR_T* s) {
     if (!s) return {};
 #ifdef _WINDOWS
-    return std::wstring(s);
+    return std::wstring(s, s + std::char_traits<char16_t>::length(s));
 #else
     std::wstring out;
     for (const WCHAR_T* p = s; *p; ++p)

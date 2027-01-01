@@ -44,6 +44,7 @@ public:
                                tVariant* paParams, const long lSizeArray) override;
 
     void ADDIN_API SetLocale(const WCHAR_T*) override {}
+    void ADDIN_API SetUserInterfaceLanguageCode(const WCHAR_T* code) override { SetLocale(code); }
 
 private:
     enum Methods {

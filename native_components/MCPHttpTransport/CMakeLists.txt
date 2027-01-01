@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(MCPHttpTransport LANGUAGES CXX)
+include("${CMAKE_CURRENT_LIST_DIR}/../OnecSdk.cmake")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,23 +12,18 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # x86 and x64 are both supported
 
-# Download cpp-httplib (header-only) if not present
-set(HTTPLIB_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/httplib.h")
-if(NOT EXISTS "${HTTPLIB_HEADER}")
-    set(HTTPLIB_VERSION "v0.18.3")
-    message(STATUS "Downloading cpp-httplib ${HTTPLIB_VERSION}...")
-    file(DOWNLOAD
-        "https://raw.githubusercontent.com/yhirose/cpp-httplib/${HTTPLIB_VERSION}/httplib.h"
-        "${HTTPLIB_HEADER}"
-        STATUS DOWNLOAD_STATUS
-    )
-    list(GET DOWNLOAD_STATUS 0 STATUS_CODE)
-    if(NOT STATUS_CODE EQUAL 0)
-        list(GET DOWNLOAD_STATUS 1 ERROR_MSG)
-        file(REMOVE "${HTTPLIB_HEADER}")
-        message(FATAL_ERROR "Failed to download cpp-httplib: ${ERROR_MSG}")
-    endif()
-    message(STATUS "cpp-httplib downloaded to ${HTTPLIB_HEADER}")
+# Verify the unmodified dependency before applying the local fix.
+set(HTTPLIB_HEADER "${CMAKE_CURRENT_BINARY_DIR}/httplib.h")
+set(HTTPLIB_HASH "a0a0c13dc086663863dbe6730a19716f7d3744904b6205496e8301750814dbd5")
+if(TOOLKIT_DEPS_DIR)
+    set(HTTPLIB_HEADER "${TOOLKIT_DEPS_DIR}/httplib.h")
+else()
+    file(DOWNLOAD "https://raw.githubusercontent.com/yhirose/cpp-httplib/v0.18.3/httplib.h"
+         "${HTTPLIB_HEADER}" TLS_VERIFY ON EXPECTED_HASH "SHA256=${HTTPLIB_HASH}")
+endif()
+file(SHA256 "${HTTPLIB_HEADER}" actual)
+if(NOT actual STREQUAL HTTPLIB_HASH)
+    message(FATAL_ERROR "Unexpected cpp-httplib 0.18.3 header")
 endif()
 
 # cpp-httplib 0.18.3 ignores failure when flushing response headers. Keep the
@@ -100,7 +96,7 @@ if(WIN32)
     set_target_properties(${PROJECT_NAME} PROPERTIES
         PREFIX ""
         OUTPUT_NAME "MCPHttpTransport"
-        LINK_FLAGS "/DEF:${CMAKE_CURRENT_SOURCE_DIR}/src/MCPHttpTransport.def"
+        LINK_FLAGS "/DEF:\"${CMAKE_CURRENT_SOURCE_DIR}/src/MCPHttpTransport.def\""
     )
 else()
     set_target_properties(${PROJECT_NAME} PROPERTIES

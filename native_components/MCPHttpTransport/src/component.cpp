@@ -513,7 +513,7 @@ std::wstring MCPHttpTransportComponent::GetWStringFromVariant(const tVariant* va
 
     if (TV_VT(var) == VTYPE_PWSTR && var->pwstrVal) {
 #ifdef _WINDOWS
-        return std::wstring(var->pwstrVal, var->wstrLen);
+        return std::wstring(var->pwstrVal, var->pwstrVal + var->wstrLen);
 #else
         std::wstring result;
         result.reserve(var->wstrLen);
@@ -565,8 +565,8 @@ std::wstring MCPHttpTransportComponent::FromWCHAR_T(const WCHAR_T* src, size_t l
 
 #ifdef _WINDOWS
     // WCHAR_T == wchar_t on Windows
-    if (len > 0) return std::wstring(src, len);
-    return std::wstring(src);
+    if (len > 0) return std::wstring(src, src + len);
+    return std::wstring(src, src + std::char_traits<char16_t>::length(src));
 #else
     std::wstring result;
     if (len > 0) {
