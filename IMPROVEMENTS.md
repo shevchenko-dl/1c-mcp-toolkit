@@ -1,6 +1,6 @@
 # Реестр доработок форка 1C MCP Toolkit
 
-Рабочая ветка [work/toolkit-improvements](https://github.com/shevchenko-dl/1c-mcp-toolkit/tree/work/toolkit-improvements) основана на версии 1.10.0. Номера в первом столбце относятся к этому реестру. Изменения собраны вместе для проверки. Ветка work/external-sdk поставляется в исходном виде. Для испытаний нужна новая сборка из XML и прокси из той же ветки.
+Изменения №1–20 подготовлены в [work/toolkit-improvements](https://github.com/shevchenko-dl/1c-mcp-toolkit/tree/work/toolkit-improvements), №21–26 в [work/external-sdk](https://github.com/shevchenko-dl/1c-mcp-toolkit/tree/work/external-sdk). Для [редакции 1.10.0-sdl.1](RELEASE_NOTES.md) восстановлены уведомления 1С:JSON и добавлен контроль комплекта лицензий при экспорте.
 
 | ID | Изменение | Коммиты | Проверка |
 |---|---|---|---|

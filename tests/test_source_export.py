@@ -4,10 +4,23 @@ import subprocess
 import tempfile
 import unittest
 
-from scripts.export_sources import check, HEADERS, ROOT
+from scripts.export_sources import check, HEADERS, ROOT, verify_notices
 
 
 class SourceTest(unittest.TestCase):
+    def test_notices(self):
+        names = ["LICENSES/SHA256SUMS.txt"]
+        names.extend(line.split("  ", 1)[1] for line in (ROOT / names[0]).read_text("ascii").splitlines())
+        names.extend(path.relative_to(ROOT).as_posix() for path in (ROOT / "1c").rglob("*.bsl"))
+        files = {name: (ROOT / name).read_bytes() for name in names}
+        verify_notices(files)
+        for name in names:
+            if name.endswith(".bsl") and b"2010-2019" not in files[name]:
+                continue
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                broken = files[name].replace(b"2010-2019", b"2010") if name.endswith(".bsl") else b""
+                verify_notices({**files, name: broken})
+
     def test_denied(self):
         for path in [*HEADERS, "build/MCP.epf", "sdk/ComponentBase.h", "a.dll",
                      "native/RegexHelper.bin", "../file.h", "VNCOMPS.zip"]:

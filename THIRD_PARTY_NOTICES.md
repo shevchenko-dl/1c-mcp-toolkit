@@ -6,11 +6,22 @@
 
 | Компонент | Использование | Уведомление с условиями |
 | --- | --- | --- |
-| [1С:JSON](https://github.com/cyberkompot/1C-JSON/blob/2792aaff1fab81a033443dfeaccc37e5aba2b62c/LICENSE) · Alexandr Pereverzev | Код на основе модуля в [основной форме](1c/MCPToolkit/MCPToolkit/Forms/Форма/Ext/Form/Module.bsl#L15062) и [настройках анонимизации](1c/MCPToolkit/MCPToolkit/Forms/ФормаНастройкиТочнойАнонимизации/Ext/Form/Module.bsl#L1963). Сохранять уведомление и при переносе кода в сгенерированные модули. Точная исходная редакция не установлена | [MIT](LICENSES/1C-JSON.txt) |
-| [ctoon](native_components/ToonConverter/third_party/ctoon) · Mohammad Raziei | ToonConverter. [Архивная C++-версия](https://github.com/MohammadRaziei/ctoon/blob/e50982332cbc8aa5a6d71dabde12306cd2171ba6/README.md#L202) указывает MIT. [Текст автора](https://github.com/MohammadRaziei/ctoon/blob/2bac32a9b3337596a2084e36f006754ec9b1f105/LICENSE) добавлен позднее. Встроенная копия отличается от архива, её точная ревизия требует подтверждения | [MIT](LICENSES/ctoon.txt) |
+| [1С:JSON](https://github.com/cyberkompot/1C-JSON/tree/2792aaff1fab81a033443dfeaccc37e5aba2b62c) · Alexandr Pereverzev | Четыре адаптированных модуля BSL. В каждом сохранено русское уведомление из исходного модуля. См. сопоставление ниже | [MIT](LICENSES/1C-JSON.txt) |
+| [ctoon](native_components/ToonConverter/third_party/ctoon) · Mohammad Raziei и участники, в том числе Bartel Van Nieuwenhuyse | ToonConverter. [Условия C++-редакции](https://github.com/MohammadRaziei/ctoon/blob/0edd2297f31e005243ec97a118026ba9702b8c01/README.md#L303) и [позднее опубликованный текст правообладателя](https://github.com/MohammadRaziei/ctoon/blob/2bac32a9b3337596a2084e36f006754ec9b1f105/LICENSE) | [MIT](LICENSES/ctoon.txt) |
 | ordered-map · Thibaut Goetghebuer-Planchon | [ordered_hash.h](native_components/ToonConverter/third_party/ctoon/includes/ordered_hash.h) и [ordered_map.h](native_components/ToonConverter/third_party/ctoon/includes/ordered_map.h) в ctoon | [MIT](LICENSES/ordered-map.txt) |
 | yyjson · YaoYuan | [yyjson.c](native_components/ToonConverter/third_party/ctoon/src/sources/yyjson.c) и [yyjson.h](native_components/ToonConverter/third_party/ctoon/src/sources/yyjson.h) в ctoon | [MIT](LICENSES/yyjson.txt) |
 | [nlohmann/json 3.12.0](https://github.com/nlohmann/json/blob/v3.12.0/LICENSE.MIT) · Niels Lohmann | [QueryLineageAnalyzer](native_components/QueryLineageAnalyzer/include/nlohmann/json.hpp). Вложенные фрагменты перечислены ниже | [MIT](LICENSES/nlohmann-json.txt) |
+
+### Происхождение адаптаций
+
+**1С:JSON.** Сопоставление выполнено с [редакцией 2.0.0.18](https://github.com/cyberkompot/1C-JSON/blob/2792aaff1fab81a033443dfeaccc37e5aba2b62c/README.md). Совпадают имена и части реализации процедур и функций. Условия MIT в CF и EPF для 8.1–8.3 одинаковы. В вариантах 8.1 указано Copyright © 2010-2013 Александр Переверзев. В вариантах 8.2 и 8.3 указано Copyright © 2010-2019 Александр Переверзев. Восстановлены заголовки 8.2 и 8.3. Точная точка заимствования неизвестна. Переносите уведомления вместе с адаптациями.
+
+- [Модуль объекта Toolkit](1c/MCPToolkit/MCPToolkit/Ext/ObjectModule.bsl)
+- [Основная форма](1c/MCPToolkit/MCPToolkit/Forms/Форма/Ext/Form/Module.bsl)
+- [Форма настроек анонимизации](1c/MCPToolkit/MCPToolkit/Forms/ФормаНастройкиТочнойАнонимизации/Ext/Form/Module.bsl)
+- [Форма Launcher](1c/MCPToolkitLauncher/MCPToolkitLauncher/Forms/Форма/Ext/Form/Module.bsl)
+
+**ctoon.** Девять из десяти файлов [первого импорта в Toolkit 1.2](https://github.com/ROCTUP/1c-mcp-toolkit/commit/5c32e444088d37e55c07d4d5227921e370b7d3b0) от 25.02.2026 совпадают побайтно с [редакцией C++ от 18.01.2026](https://github.com/MohammadRaziei/ctoon/tree/0edd2297f31e005243ec97a118026ba9702b8c01). В ordered_map.h на строке 79 изменён контейнер по умолчанию с std::deque на std::vector. Затем [Toolkit 1.7.0](https://github.com/ROCTUP/1c-mcp-toolkit/commit/3df4e82cd66db1022fe76d766f666fdbaf65ef82) от 29.04.2026 изменил ctoon.h, ctoon.cpp и ctoon_json.cpp. Эти десять файлов поставляются в редакции Toolkit с теми же уведомлениями об авторстве. Включённый позднее текст MIT дополняет указание лицензии в README сопоставленной редакции.
 
 ### Дополнительные уведомления для json.hpp
 

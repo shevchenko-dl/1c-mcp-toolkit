@@ -34,6 +34,38 @@ def check(path, data):
         raise ValueError(f"Unreviewed source type: {path}")
 
 
+JSON_NOTICE_SHA256 = "fd2c95a7f6945f42f681940089976c7f835cb81fb1c8ce6e4ea80844775ddfdd"
+
+
+def verify_notices(files):
+    """Reject incomplete exports. Hashes detect drift, not the identity of the publisher."""
+    required = {"LICENSE", "THIRD_PARTY_NOTICES.md", "native_components/RegexHelper/win64/THIRD_PARTY_NOTICES.txt"}
+    required.update("LICENSES/" + name + ".txt" for name in (
+        "1C-JSON", "Abseil-Apache-2.0", "Hedley-CC0-1.0", "cpp-httplib", "ctoon",
+        "miniz", "nlohmann-json", "ordered-map", "yyjson"))
+    manifest = files.get("LICENSES/SHA256SUMS.txt", b"").decode("ascii").splitlines()
+    for line in manifest:
+        digest, name = line.split("  ", 1)
+        data = files.get(name, b"").replace(b"\r\n", b"\n")
+        if name not in required or not data or hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"License manifest mismatch: {name}")
+        required.remove(name)
+    if required:
+        raise ValueError("Missing license entries: " + ", ".join(sorted(required)))
+    count = 0
+    for name, data in files.items():
+        if not name.endswith(".bsl"):
+            continue
+        source = data.decode("utf-8-sig")
+        if "Функция jsonПрочитатьИнициализация".casefold() in source.casefold():
+            header = "\n".join(source.splitlines()[:26]).encode()
+            if hashlib.sha256(header).hexdigest() != JSON_NOTICE_SHA256:
+                raise ValueError(f"Missing 1C:JSON notice: {name}")
+            count += 1
+    if count != 4:
+        raise ValueError("Review updated 1C:JSON inventory")
+
+
 def export(destination):
     def git(*args):
         return subprocess.check_output(["git", "-C", str(ROOT), *args])
@@ -43,6 +75,8 @@ def export(destination):
     src = io.BytesIO(git("archive", "--format=zip", commit))
     output = io.BytesIO()
     with ZipFile(src) as original, ZipFile(output, "w") as archive:
+        verify_notices({name: original.read(name) for name in original.namelist()
+                        if name.endswith((".bsl", ".txt", "THIRD_PARTY_NOTICES.md")) or name == "LICENSE"})
         for entry in sorted(original.infolist(), key=lambda item: item.filename):
             if entry.is_dir():
                 continue
