@@ -1,4 +1,4 @@
-# 1C MCP Toolkit · редакция shevchenko-dl
+# 1C MCP Toolkit — постраничные запросы и диагностика через БСП
 
 [**1.10.0-sdl.1 · исходники Windows x64**](RELEASE_NOTES.md) · [Инструкция по сборке](docs/build-windows.md) · [Реестр изменений](IMPROVEMENTS.md)
 
